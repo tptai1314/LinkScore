@@ -1,0 +1,48 @@
+{
+  "main": [
+    "llama_full",
+    "llama_qlora",
+    "llama_dp1",
+    "llama_dp8",
+    "qwen_qlora"
+  ],
+  "replication": [
+    "qwen_dp1",
+    "qwen_dp8"
+  ],
+  "seed": [
+    17,
+    31,
+    53
+  ],
+  "registry_seed": [
+    11,
+    29,
+    47
+  ],
+  "threshold": 0.9,
+  "nominal_noise": 0.1,
+  "nominal_coverage": 0.9,
+  "primary_budget": 8,
+  "bootstrap": 2000,
+  "plot_setting": "llama_qlora",
+  "experiment": "rq3",
+  "noise": [
+    0,
+    0.05,
+    0.1,
+    0.2,
+    0.4
+  ],
+  "thresholds": [
+    0.5,
+    0.75,
+    0.9,
+    0.95
+  ],
+  "partial": [
+    0.25,
+    0.5,
+    0.75
+  ]
+}

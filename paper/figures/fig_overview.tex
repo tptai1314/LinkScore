@@ -1,0 +1,36 @@
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[x=\textwidth,y=1cm]
+  \path[use as bounding box] (0,0) rectangle (1,3.98);
+  \draw[lsGray!40] (.5,.44) -- (.5,3.8);
+  \node[ls heading,text=lsRed] at (.02,3.65) {(a) Membership inference};
+  \node[ls heading,text=lsGreen] at (.52,3.65) {(b) Registry-verified linkage};
+  \foreach \shift/\style/\route/\leftlabel/\rightlabel [count=\panel] in {
+      0/red/observe/{Lower MIA AUC}/{Higher MIA AUC},
+      .5/green/link/{Higher LinkScore}/{Lower LinkScore}} {
+    \node[ls blue,minimum width=.218\textwidth] (q-\panel) at
+      ({\shift+.134},3.04) {\textbf{QLoRA}};
+    \node[ls blue,minimum width=.218\textwidth] (f-\panel) at
+      ({\shift+.366},3.04) {\textbf{Full tuning}};
+    \node[ls \style,minimum width=.218\textwidth] (ql-\panel) at
+      ({\shift+.134},1.76) {\leftlabel};
+    \node[ls \style,minimum width=.218\textwidth] (fl-\panel) at
+      ({\shift+.366},1.76) {\rightlabel};
+    \draw[ls \route] (q-\panel.south) -- (ql-\panel.north);
+    \draw[ls \route] (f-\panel.south) -- (fl-\panel.north);
+  }
+  \node[ls note,text=lsRed,fill=white] at (.25,.94)
+    {Compare member and nonmember scores};
+  \node[ls note,text=lsGreen,fill=white] at (.75,.94)
+    {Elicit notes $\rightarrow$ parse cues $\rightarrow$ link rows};
+  \node[ls note,text=lsGray] at (.5,.24)
+    {\textbf{Hypothetical ranking reversal. No measured outcomes shown.}};
+\end{tikzpicture}
+\caption{\textbf{Membership inference and linkage can order the same pair differently.}
+The schematic contrasts a hypothetical MIA preference for QLoRA with the opposite
+registry-linkage order. Both scores increase with measured leakage. Dotted red arrows
+indicate the proxy comparison, and solid green arrows indicate linkage.}
+\label{fig:overview}
+\end{figure*}
+

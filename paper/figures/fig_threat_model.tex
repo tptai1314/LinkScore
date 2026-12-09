@@ -1,0 +1,26 @@
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=\columnwidth,y=1cm]
+  \path[use as bounding box] (0,0) rectangle (1,3.73);
+  \node[ls blue,text width=.34\columnwidth] (train) at (.25,3.13)
+    {\textbf{Custodian}\\Synthetic notes};
+  \node[ls blue,text width=.34\columnwidth] (model) at (.25,1.79)
+    {Fine-tuned\\generator};
+  \node[ls red,text width=.34\columnwidth] (aud) at (.75,1.79)
+    {\textbf{Auditor}\\Queries and outputs};
+  \node[ls gray,text width=.34\columnwidth] (reg) at (.75,.51)
+    {Auxiliary registry};
+  \draw[ls flow] (train.south) -- (model.north);
+  \draw[ls observe] (aud.west) -- (model.east);
+  \draw[ls flow] (reg.north) -- (aud.south);
+  \begin{scope}[on background layer]
+    \node[ls boundary,fit=(train)(model)] {};
+  \end{scope}
+  \node[ls note,text=lsGray] at (.25,.51) {Oracle kept\\by evaluator};
+\end{tikzpicture}
+\caption{\textbf{The auditor sees generated text and registry rows.} The dashed
+boundary encloses the custodian and the generator. Dotted arrows denote
+query access. Solid arrows denote data flow.}
+\label{fig:threat}
+\end{figure}

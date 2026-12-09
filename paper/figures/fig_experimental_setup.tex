@@ -1,0 +1,25 @@
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[x=\textwidth,y=1cm]
+  \path[use as bounding box] (0,0) rectangle (1,3.5);
+  \node[ls blue,text width=.19\textwidth] (a) at (.115,2.52)
+    {\textbf{Cohorts}\\Train, calibration,\\nonmembers, absence};
+  \node[ls blue,text width=.19\textwidth] (b) at (.37,2.52)
+    {\textbf{Models}\\Llama 3.2, Qwen 2.5\\Matched runs};
+  \node[ls green,text width=.19\textwidth] (c) at (.63,2.52)
+    {\textbf{Endpoints}\\MIA and exposure\\Extraction and linkage};
+  \node[ls purple,text width=.19\textwidth] (d) at (.885,2.52)
+    {\textbf{Reports}\\Paired contrasts\\Ranks, curves, errors};
+  \node[ls gray,text width=.38\textwidth] (e) at (.63,.60)
+    {Query caps, cell corruption, thresholds and partial coverage};
+  \draw[ls flow] (a.east) -- (b.west);
+  \draw[ls flow] (b.east) -- (c.west);
+  \draw[ls link] (c.east) -- (d.west);
+  \draw[ls control] (e.north) -- (c.south);
+\end{tikzpicture}
+\caption{\textbf{The experiment pairs comparisons across models and registry conditions.}
+The four endpoints share prespecified cohort roles, checkpoints and seeds.
+The dashed arrow indicates the linkage stress tests.}
+\label{fig:setup}
+\end{figure*}

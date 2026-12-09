@@ -1,0 +1,117 @@
+
+\section{Experiments}
+\label{sec:eval}
+\paragraph{Training.}
+The main grid has four Llama-3.2-3B conditions and one Qwen2.5-7B condition
+\citep{llama32,qwen25}. A supplementary same-backbone comparison adds Qwen
+DP-LoRA at $\epsilon=1$ and 8. Use three prespecified training seeds per
+condition and the same patient split, optimizer-step schedule, target-token
+loss mask, and evaluation budgets. Pilot on the available RTX 5000 Ada
+(32\,GB GPU memory, 41\,GB system memory). Use BF16 activations, length 512,
+gradient checkpointing, and microbatches of one. The proposed effective batch
+size is 32. Full tuning uses a memory-efficient optimizer and runs only on
+the 3B backbone. QLoRA freezes an NF4 base with rank-16 adapters
+\citep{qlora}. DP-LoRA uses the same target modules and frozen base
+representation, with patient-gradient clipping and Gaussian noise
+\citep{abadi}. Compute the privacy budget with an RDP accountant under
+add/remove-one-patient adjacency and $\delta=10^{-6}$ \citep{mironov}.
+The listed epsilons are targets until training logs confirm them.
+
+\paragraph{Comparison metrics.}
+All columns in Table~\ref{tab:main} increase with the measured leakage.
+Within a model, use:
+\begin{itemize}
+ \item \textbf{MIA AUC.} Let $s$ be the base-model minus fine-tuned
+ mean target-token loss. Estimate
+ $P(s_{\mathrm{in}}>s_{\mathrm{out}})
+ +\frac12P(s_{\mathrm{in}}=s_{\mathrm{out}})$ over planned member and
+ held-out nonmember notes \citep{mireshghallah}. As a diagnostic, freeze
+ a threshold at a 1\% false-positive target using held-out negatives and
+ report the attained FPR with TPR on evaluation \citep{lira}.
+ \item \textbf{Canary exposure.} For synthetic canary $c$ with finite
+ candidate set $\mathcal C_c$, compute
+ $\log_2|\mathcal C_c|-\log_2\operatorname{rank}(c)$; use conservative
+ ties and mean over canaries \citep{secretsharer}. Exposure measures
+ memorization of injected strings under the stated candidate distribution.
+ \item \textbf{Simulated PHI extraction.} Let $v_i$ be the synthetic
+ direct identifier assigned to $i$. Report
+ $N^{-1}\sum_i\mathbf 1\{\exists t\le q:\ v_i\in E(y_{it})\}$,
+ where $E$ extracts normalized identifier strings from outputs
+ $y_{it}$. Measure hallucinated identifier matches on absent controls.
+ This compares recovery rather than membership or linkage
+ \citep{pollet}.
+ \item \textbf{LinkScore.} Use Eq.~\ref{eq:linkscore}, paired patient
+ bootstrap intervals, and the wrong-link diagnostic endpoints.
+\end{itemize}
+\input{figures/pgfplots_results}
+
+\subsection{RQ1: Do the metrics rank methods differently?}
+Compare full tuning, QLoRA and both DP-LoRA budgets on Llama. Report
+all five main settings descriptively, including Qwen QLoRA. Cross-backbone
+comparisons confound regime and architecture, so estimate the primary
+contrast within Llama. Let $P,Q,T_x,T_y$ count concordant, discordant,
+and one-sided tied pairs for two metric orders. Compute
+\begin{equation}
+ \tau_b=\frac{P-Q}{\sqrt{(P+Q+T_x)(P+Q+T_y)}} .
+ \label{eq:tau}
+\end{equation}
+Use seed-mean scores to define the reported ordering, with ties on unrounded
+values. Zero denominator gives an undefined statistic \citep{kendall}.
+Report $\tau_b$ for LinkScore against each comparator, within seed and over
+seed means. A joint paired patient bootstrap estimates uncertainty conditional
+on fitted checkpoints. Preserve member/nonmember roles, pair the same resampled
+patient IDs across metrics and settings, and resample canaries with their
+source patients. Report bootstrap estimates and leave-one-seed-out sensitivity
+separately from between-seed standard deviations. With four within-backbone
+settings, rank values are strongly discretized, so report the pair order and
+confidence intervals as well as the summary statistic.
+
+The prespecified test compares the full-versus-QLoRA contrasts for LinkScore
+and MIA AUC. Form two-sided Bonferroni-adjusted paired bootstrap intervals
+for the two contrasts. Call the specific reversal supported only if both
+intervals exclude zero in opposite directions; inspect the signs across all
+three seeds. All other method-pair comparisons and rank coefficients are
+descriptive. The ordering is benchmark-dependent.
+
+\textbf{RQ1 answer pending.} The paired contrasts and rankings require
+complete output and likelihood traces for the training grid.
+
+\subsection{RQ2: How many queries stabilize LinkScore?}
+Evaluate $q\in\{1,2,4,8,16,32\}$ on nested prefixes and record both correct
+and wrong decisions as outputs accumulate. A larger budget can increase
+confidence in an incorrect row, so the correct curve need not be monotone.
+Define stability as the smallest $q<32$ for which simultaneous upper bounds
+on $|\mathrm{LS}(q')-\mathrm{LS}(32)|$ for all $q'\geq q$ are at most 2
+percentage points, and the interval half-width at each eligible $q'$ is at
+most 2 points. Estimate these conditional on checkpoints and the nominal
+registry using a patient-level paired bootstrap with a max-deviation band.
+Report the total number of requests, the number per patient, and the
+wrong-link rates on the same axis. If no $q$ qualifies, report that the
+target precision was unresolved through the tested grid.
+
+\textbf{RQ2 answer pending.} Stability requires nested traces through
+32 calls per target and conditional precision estimates.
+
+\subsection{RQ3: How sensitive is it to registry noise?}
+Sweep $\eta\in\{0,0.05,0.10,0.20,0.40\}$ with fixed model outputs,
+thresholds $h\in\{0.50,0.75,0.90,0.95\}$, and shared nested corruption
+draws across settings. The primary noise summary is the paired LinkScore
+difference between $\eta=.20$ and $\eta=.10$ at $h=.90$ and $q=8$.
+Show uncertainty from patient resampling and variation over the three
+prespecified registry draws. Ablate each cue, missingness treatment, and
+the parser via an oracle on synthetic control items. Report calibration and
+wrong-link rates along with LinkScore. Measure ranking sensitivity with
+$\tau_b$ against the nominal registry ranking.
+
+For the adaptive condition, expose the adversary to a fixed nested subregistry
+covering 25\%, 50\% or 75\% of nominal rows. Keep all target patients in the
+denominator. Compare a static policy and a policy that can request a cue
+after an ambiguous response under the same cap. The latter may inspect the
+top-candidate comparison pattern and ask for the field with the most
+candidate disagreement, without sending registry values or candidate IDs
+to the model. Compare with the unmodified nominal policy to distinguish
+coverage effects from policy effects. The protocol and curve panels appear
+in Appendix~\ref{app:additional}.
+
+\textbf{RQ3 answer pending.} Corruption, coverage and adaptive policy
+effects require the registered sweep.

@@ -1,0 +1,67 @@
+{
+  "required_core_terms": [
+    "LinkScore",
+    "Linkage-Grounded Privacy Metrics for Clinical LLM Fine-Tuning",
+    "membership inference",
+    "MIA AUC",
+    "canary exposure",
+    "PHI extraction",
+    "adversarial accuracy",
+    "auxiliary registry",
+    "quasi-identifiers",
+    "age",
+    "sex",
+    "admission month",
+    "diagnosis",
+    "Synthea",
+    "GPT-4o",
+    "Llama-3.2-3B",
+    "Qwen2.5-7B",
+    "Fellegi–Sunter",
+    "bootstrap",
+    "Kendall's tau"
+  ],
+  "required_equations": [
+    "Fellegi–Sunter likelihood ratios",
+    "candidate-exhaustive posterior with null",
+    "patient-level LinkScore above 0.9 and oracle correctness",
+    "MIA AUC",
+    "canary exposure",
+    "PHI extraction",
+    "Kendall tau-b",
+    "false-link rates"
+  ],
+  "required_algorithm_names": [
+    "LinkScore",
+    "Fellegi–Sunter linkage",
+    "paired patient bootstrap"
+  ],
+  "required_theorem_directions": [],
+  "required_experiment_variables": [
+    "fine-tuning regime",
+    "backbone",
+    "query budget",
+    "registry cell noise",
+    "posterior threshold",
+    "partial registry coverage",
+    "adaptive query policy",
+    "seed"
+  ],
+  "required_baselines": [
+    "full fine-tuning (3B only)",
+    "QLoRA",
+    "DP-LoRA epsilon 1",
+    "DP-LoRA epsilon 8",
+    "MIA AUC",
+    "canary exposure",
+    "PHI extraction"
+  ],
+  "forbidden_topic_drifts": [
+    "anchor reimplementation or survey",
+    "A5 SplitSecret",
+    "A8 Pronouns Betray",
+    "unrelated data or attack class",
+    "theory-first framing",
+    "drop ablation or adaptive evaluation"
+  ]
+}

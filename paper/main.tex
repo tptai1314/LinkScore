@@ -1,0 +1,44 @@
+
+\documentclass[11pt]{article}
+\usepackage[review]{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,booktabs,multirow,graphicx}
+\usepackage{algorithm,algpseudocode}
+\usepackage{tikz,pgfplots,pgfplotstable}
+\input{figures/tikz_styles}
+\newcommand{\linkscore}{\textsc{LinkScore}}
+\newcommand{\placeholder}{\textbf{Placeholder / expected trend only; replace with actual experimental results before submission.}}
+\title{LinkScore: Linkage-Grounded Privacy Metrics for Clinical LLM Fine-Tuning}
+\author{Anonymous ACL submission}
+\hypersetup{pdfauthor={},pdftitle={LinkScore: Linkage-Grounded Privacy Metrics for Clinical LLM Fine-Tuning}}
+
+\begin{document}
+\maketitle
+\input{sections/abstract}
+\input{figures/fig_overview}
+\input{sections/introduction}
+\input{sections/related_work}
+\input{sections/threat_model}
+\input{sections/gap_study}
+\input{sections/data}
+\input{sections/method}
+\input{sections/experiments}
+\input{sections/discussion}
+\input{sections/conclusion}
+\label{body:last}
+\input{sections/limitations}
+\input{sections/ethics}
+\label{section:references}
+% The official ACL style selects acl_natbib.
+\bibliography{references_verified}
+\appendix
+\input{appendix/implementation_details}
+\input{appendix/additional_experiments}
+\end{document}
+
+
+
+

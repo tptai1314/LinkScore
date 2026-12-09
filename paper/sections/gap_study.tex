@@ -1,0 +1,20 @@
+
+\section{The Measurement Gap}
+\label{sec:gap}
+Figure~\ref{fig:overview} shows a possible disagreement between two endpoints for
+the same pair of models. Suppose a QLoRA model yields a weaker membership signal
+but emits more identifying combinations of fields. Its MIA AUC can favor QLoRA
+while the rate of correct registry linkage favors full tuning. The cells in
+Figure~\ref{fig:gap} summarize the symbolic sign test used to detect that
+disagreement. We prespecify the direction in the example to make the test
+concrete. The actual direction is an empirical question.
+
+The two endpoints differ in their unit of decision. MIA separates two sets of
+notes. Linkage asks whether a generated note can be attributed to one person in
+a registry with competing candidates. A generically plausible note may match
+several rows, and a rare, accurate combination can carry attribution signal
+without verbatim reproduction. A wrong link also matters: it can attach a
+clinical detail to a different person. We record wrong assertions explicitly,
+including when the true patient is absent, so that confident guessing cannot
+improve the metric.
+\input{figures/fig_gap_evidence}

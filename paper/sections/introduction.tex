@@ -1,0 +1,46 @@
+
+\section{Introduction}
+A clinical language model completes a discharge note without giving a
+name. It gives the patient's age, recorded sex, admission month and
+diagnosis category instead. Each field looks ordinary in isolation.
+Together, the fields could select a unique row in a registry. A membership
+inference attack (MIA) asks a different question: whether the original
+note resembles a training member more than a holdout. The two questions
+can lead to different training decisions (Figure~\ref{fig:overview}).
+
+Joint auditing of clinical language models shows that fine-tuning
+configurations can trade relative positions across privacy metrics
+\citep{anchor48943}. In a separate setting, adversarial accuracy can drop
+while linear probes still recover attributes from anonymized text
+\citep{anchor58413}. Together these observations motivate measuring the
+outcome a particular auditor is trying to prevent. For clinical note
+generation, we ask whether an output permits an auxiliary-registry
+lookup to identify its source patient. Correct linkage is an operational
+proxy for one path to harm, such as attaching sensitive information to
+a person. Its interpretation depends on the assumed coverage, noise,
+and contents of the registry.
+
+We propose \linkscore{}, a patient-level rate of successful linkage
+from queries to a fine-tuned clinical LLM. The protocol starts with
+Synthea profiles and GPT-4o notes. We compare full tuning, QLoRA, and
+DP-LoRA on Llama-3.2-3B, with Qwen2.5-7B as a second backbone. We
+parse four quasi-identifiers and use a Fellegi--Sunter comparison model
+with an explicit no-match hypothesis. The threshold is applied to
+each selected candidate and accepted identities are checked against
+hidden ground truth. We use paired bootstrap intervals and Kendall's
+$\tau_b$ to compare risk and ranking uncertainty.
+
+The study has three contributions:
+\begin{itemize}
+ \item \textbf{A linkage-grounded metric.} LinkScore verifies correct
+ attribution over four cues, with a posterior threshold above 0.9 and
+ a separate accounting of erroneous assertions.
+ \item \textbf{A test of ranking disagreement.} A five-setting,
+ four-metric design compares LinkScore with MIA AUC, canary exposure
+ and simulated protected health information (PHI) extraction. Paired
+ contrasts distinguish a reversal from sampling noise.
+ \item \textbf{A reusable synthetic audit harness.} The evaluation
+ works from frozen manifests and tests three questions about rankings,
+ query budgets and registry noise, including a partial-registry
+ adaptive policy.
+\end{itemize}

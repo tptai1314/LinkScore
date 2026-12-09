@@ -1,0 +1,39 @@
+
+\section{Synthetic Cohort and Registry}
+\label{sec:data}
+\paragraph{Private cohort.}
+We specify a private training set of 5,000 eligible Synthea patients, one
+inpatient encounter and one English discharge-style note per patient
+\citep{synthea}. Choose the earliest eligible inpatient encounter with an
+observed reason code, using the encounter ID to break timestamp ties. Age is
+computed at admission, with ages above 89 top-coded. A public 12-category mapping
+groups the encounter reason, with a separate other category for unmapped codes.
+Recorded sex is taken from the generator's categorical field. We retain a
+structured audit record for every case. GPT-4o renders notes from the fictional
+profiles \citep{gpt4o}. A fixed generation recipe permits variation in layout
+and phrasing while preserving the defining encounter facts. Independently
+assigned surrogate identifiers support the extraction comparator, and a fixed
+subset receives a one-use synthetic canary. No real patient data enter this
+generation step.
+
+\paragraph{Auxiliary data.}
+Construct the registry independently of note wording from the structured case
+profiles. Add 1,000 independently generated distractors, omit a random 10\% of
+target rows in the nominal condition, then independently perturb each retained
+field with probability $\eta=0.10$. Conditional on perturbation, mask the field
+with probability $1/2$ and otherwise replace it using a marginal draw from
+the calibration cohort. A replacement may coincide with the original, so we
+record the realized change rate as well as $\eta$. Vary coverage separately
+from cell corruption. Fresh random row IDs prevent a join through the exposed
+handle. Hold the registry and perturbation draws fixed across paired models.
+
+\paragraph{Independent controls.}
+Use 1,000 held-out patients for generator and linkage calibration, 1,000 as
+clinical-note nonmembers for MIA, and a separate 1,000 for open-world negative
+controls. The latter never appear in the registry or target training set.
+Calibration uses outputs from a disjoint pilot trained only on additional
+synthetic records. Generator selection, perturbation weights, parser edits and
+query-policy selection use pilot or calibration partitions. Freeze manifest
+hashes before opening evaluation labels. Check profiles and notes for template
+duplication across splits and record any exclusions before model comparison.
+See Appendix~\ref{app:impl} for the complete split and reporting contract.

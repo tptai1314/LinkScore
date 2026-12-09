@@ -1,0 +1,542 @@
+{
+  "refs": [
+    [
+      "anchor48943",
+      "local",
+      "gLbaA3jrFe",
+      "Introduction, Related Work",
+      "Reports tuning orders changing with privacy metric and task",
+      "Local PDF §§3.3, 4.1–4.4 and Figure 1",
+      "full-text verified"
+    ],
+    [
+      "anchor58413",
+      "local",
+      "6YSRWeZUVW",
+      "Introduction",
+      "Adversarial accuracy can drop while linear probes recover attributes from anonymized text",
+      "Local PDF §§3, 5 and Table 1",
+      "full-text verified"
+    ],
+    [
+      "shokri",
+      "doi",
+      "10.1109/SP.2017.41",
+      "Related Work",
+      "Membership inference distinguishes training members and nonmembers",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "jagannatha",
+      "arxiv",
+      "2104.08305",
+      "Related Work",
+      "Study evaluates clinical-language-model membership inference",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "mireshghallah",
+      "acl",
+      "2022.emnlp-main.570",
+      "Related Work, Experiments",
+      "Reference likelihood ratios adjust for input difficulty in clinical masked LMs",
+      "§3, likelihood ratio",
+      "full-text verified"
+    ],
+    [
+      "mattern",
+      "acl",
+      "2023.findings-acl.719",
+      "Related Work",
+      "Neighborhood scoring uses perturbed references",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "vakili",
+      "acl",
+      "2023.nodalida-1.33",
+      "Related Work",
+      "MIA failed to register pseudonymization benefits in a clinical BERT study",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "duan",
+      "manual",
+      "https://openreview.net/pdf?id=av0D19pSkU",
+      "Related Work",
+      "Pretraining membership inference can be confounded by data shift",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "extract",
+      "manual",
+      "https://www.usenix.org/conference/usenixsecurity21/presentation/carlini-extracting",
+      "Related Work",
+      "Model generations can expose training sequences",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "secretsharer",
+      "manual",
+      "https://www.usenix.org/conference/usenixsecurity19/presentation/carlini",
+      "Related Work, Experiments",
+      "Defines exposure via canary rank",
+      "§IV, exposure definition",
+      "full-text verified"
+    ],
+    [
+      "lehman",
+      "acl",
+      "2021.naacl-main.73",
+      "Related Work",
+      "Studies recovery of clinical patient names and linked conditions",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "lukas",
+      "doi",
+      "10.1109/SP46215.2023.10179300",
+      "Related Work",
+      "Defines PII extraction, inference and reconstruction games",
+      "§III and abstract",
+      "full-text verified"
+    ],
+    [
+      "pollet",
+      "manual",
+      "https://proceedings.mlr.press/v340/pollet26a.html",
+      "Related Work, Experiments",
+      "Verifies direct name leakage under query budgets",
+      "§§2, 4.3 and 6",
+      "full-text verified"
+    ],
+    [
+      "ronaghi",
+      "acl",
+      "2026.emnlp-main.2388",
+      "Related Work",
+      "Clinical disclosure evaluated under tiers of attacker knowledge",
+      "§§2–4 and Figure 1",
+      "full-text verified"
+    ],
+    [
+      "medpriv",
+      "acl",
+      "2026.emnlp-main.1157",
+      "Related Work",
+      "Medical QA benchmark scores contextual PHI leakage",
+      "§3 and Appendix B",
+      "full-text verified"
+    ],
+    [
+      "privlm",
+      "acl",
+      "2024.acl-long.4",
+      "Related Work",
+      "Benchmark compares several LM privacy endpoints",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "sweeney",
+      "doi",
+      "10.1142/S0218488502001648",
+      "Related Work",
+      "Defines k-anonymity for released data via equivalence classes",
+      "Definition of k-anonymity",
+      "full-text verified"
+    ],
+    [
+      "elemam",
+      "doi",
+      "10.1197/jamia.M2716",
+      "Related Work",
+      "Prosecutor risk conditions on presence of the target",
+      "Threat models, prosecutor scenario",
+      "full-text verified"
+    ],
+    [
+      "fellegi",
+      "doi",
+      "10.1080/01621459.1969.10501049",
+      "Method",
+      "Likelihood-ratio scores for probabilistic record linkage",
+      "§2 linkage rule",
+      "full-text verified"
+    ],
+    [
+      "sadinle",
+      "doi",
+      "10.1080/01621459.2016.1148612",
+      "Related Work",
+      "Models bipartite assignments jointly",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "diri",
+      "manual",
+      "https://pmc.ncbi.nlm.nih.gov/articles/PMC12150728/",
+      "Related Work",
+      "Measures re-identification from redacted clinical inputs",
+      "Published full text §§3–5 (PMC12150728)",
+      "full-text verified"
+    ],
+    [
+      "kdecay",
+      "doi",
+      "10.3389/fdgth.2026.1832168",
+      "Related Work",
+      "Tests decay of synthetic clinical anonymity sets with cumulative cue revelation",
+      "Methods and Limitations",
+      "full-text verified"
+    ],
+    [
+      "synthea",
+      "doi",
+      "10.1093/jamia/ocx079",
+      "Data",
+      "Synthea produces synthetic patient records",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "gpt4o",
+      "arxiv",
+      "2410.21276",
+      "Data",
+      "GPT-4o model source",
+      "System card abstract",
+      "abstract-only verified"
+    ],
+    [
+      "llama32",
+      "manual",
+      "https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct",
+      "Experiments",
+      "Official 3B model identifier and license",
+      "Model card",
+      "full-text verified"
+    ],
+    [
+      "qwen25",
+      "arxiv",
+      "2412.15115",
+      "Experiments",
+      "Qwen2.5 model family",
+      "Abstract and model overview",
+      "abstract-only verified"
+    ],
+    [
+      "qlora",
+      "manual",
+      "https://papers.neurips.cc/paper/2023/hash/1feb87871436031bdc0f2beaa62a049b-Abstract-Conference.html",
+      "Experiments",
+      "QLoRA uses 4-bit frozen base and low-rank adapters",
+      "§3, NF4 and double quantization",
+      "full-text verified"
+    ],
+    [
+      "abadi",
+      "doi",
+      "10.1145/2976749.2978318",
+      "Experiments",
+      "DP-SGD clips individual gradients and adds Gaussian noise",
+      "Algorithm 1",
+      "full-text verified"
+    ],
+    [
+      "mironov",
+      "doi",
+      "10.1109/CSF.2017.11",
+      "Experiments",
+      "Rényi DP is suitable for composing privacy loss",
+      "Definitions and composition",
+      "full-text verified"
+    ],
+    [
+      "lira",
+      "doi",
+      "10.1109/SP46214.2022.9833649",
+      "Experiments",
+      "Membership auditing emphasizes low false-positive operating points",
+      "Evaluation protocol, abstract",
+      "abstract-only verified"
+    ],
+    [
+      "kendall",
+      "doi",
+      "10.1093/biomet/33.3.239",
+      "Experiments",
+      "Kendall correlation with adjustment for ties",
+      "Ties in rankings",
+      "full-text verified"
+    ],
+    [
+      "daggy",
+      "doi",
+      "10.2196/33775",
+      "Method",
+      "Missingness treatment is a linkage modeling choice",
+      "Methods, missing data",
+      "full-text verified"
+    ],
+    [
+      "mimicnote",
+      "manual",
+      "https://physionet.org/content/mimic-iv-note/view-license/2.2/",
+      "Ethical Considerations",
+      "The MIMIC-IV-Note DUA forbids attempts to identify individuals",
+      "License condition 7, identification restriction",
+      "full-text verified"
+    ],
+    [
+      "lora",
+      "manual",
+      "https://openreview.net/forum?id=nZeVKeeFYf9",
+      "Appendix A",
+      "LoRA adapts fixed weights through low-rank updates",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "dppeft",
+      "manual",
+      "https://openreview.net/pdf?id=Q42f0dfjECO",
+      "Appendix A",
+      "Parameter-efficient private tuning uses sparse trainable updates",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "dpstrong",
+      "manual",
+      "https://openreview.net/pdf?id=bVuP3ltATMz",
+      "Appendix A",
+      "Private training objectives and settings can affect utility",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "efron",
+      "doi",
+      "10.1214/aos/1176344552",
+      "Appendix A",
+      "Bootstrap resamples observations from the empirical distribution",
+      "§2",
+      "full-text verified"
+    ],
+    [
+      "delong",
+      "doi",
+      "10.2307/2531595",
+      "Appendix A",
+      "ROC comparisons from the same subjects are correlated",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "guo",
+      "manual",
+      "https://proceedings.mlr.press/v70/guo17a.html",
+      "Appendix A",
+      "Reliability diagrams assess confidence calibration",
+      "§2 and Figure 1",
+      "full-text verified"
+    ],
+    [
+      "harron",
+      "doi",
+      "10.1093/ije/dyv322",
+      "Appendix A",
+      "Clinical linkage needs preprocessing and linkage-error evaluation",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "staab",
+      "manual",
+      "https://openreview.net/pdf/0174f3bf08c7c34d3feb07ca6e5b488bb3efc21c.pdf",
+      "Appendix B",
+      "Demographic information can be inferred from free text",
+      "Abstract",
+      "abstract-only verified"
+    ],
+    [
+      "propile",
+      "manual",
+      "https://proceedings.neurips.cc/paper_files/paper/2023/hash/420678bb4c8251ab30e765bc27c3b047-Abstract.html",
+      "Appendix B",
+      "Probes associations between sensitive fields already known about a target",
+      "Abstract",
+      "abstract-only verified"
+    ]
+  ],
+  "manual": {
+    "anchor48943": [
+      "misc",
+      "{Anonymous}",
+      "Don't Call It Privacy Until You Pick a Metric: Joint Auditing of Fine-Tuning and Privacy Metrics in Clinical {LLMs}",
+      2027,
+      "Anonymous ICLR 2027 submission under review",
+      ""
+    ],
+    "anchor58413": [
+      "misc",
+      "{Anonymous}",
+      "Adversarial Accuracy Misses What Linear Probes Still Infer from Anonymized Text",
+      2027,
+      "Anonymous ICLR 2027 submission under review",
+      ""
+    ],
+    "jagannatha": [
+      "misc",
+      "Abhyuday Jagannatha and Bhanu Pratap Singh Rawat and Hong Yu",
+      "Membership Inference Attack Susceptibility of Clinical Language Models",
+      2021,
+      "arXiv:2104.08305",
+      ""
+    ],
+    "duan": [
+      "inproceedings",
+      "Michael Duan and Anshuman Suri and Niloofar Mireshghallah and Sewon Min and Weijia Shi and Luke Zettlemoyer and Yulia Tsvetkov and Yejin Choi and David Evans and Hannaneh Hajishirzi",
+      "Do Membership Inference Attacks Work on Large Language Models?",
+      2024,
+      "Conference on Language Modeling",
+      ""
+    ],
+    "extract": [
+      "inproceedings",
+      "Nicholas Carlini and Florian Tramèr and Eric Wallace and Matthew Jagielski and Ariel Herbert-Voss and Katherine Lee and Adam Roberts and Tom Brown and Dawn Song and Úlfar Erlingsson and Alina Oprea and Colin Raffel",
+      "Extracting Training Data from Large Language Models",
+      2021,
+      "30th USENIX Security Symposium",
+      "2633--2650"
+    ],
+    "secretsharer": [
+      "inproceedings",
+      "Nicholas Carlini and Chang Liu and Úlfar Erlingsson and Jernej Kos and Dawn Song",
+      "The Secret Sharer: Evaluating and Testing Unintended Memorization in Neural Networks",
+      2019,
+      "28th USENIX Security Symposium",
+      "267--284"
+    ],
+    "pollet": [
+      "inproceedings",
+      "Florent Pollet and Kirill Nikitin and Tong Wang and Rahul Gupta and Noémie Elhadad and Gamze Gursoy",
+      "Privacy Audits for Clinical Large Language Models",
+      2026,
+      "Proceedings of the 11th Machine Learning for Healthcare Conference",
+      "1517--1536",
+      "340"
+    ],
+    "diri": [
+      "article",
+      "John X. Morris and Campion, Jr., Thomas R. and Sri Laasya Nutheti and Yifan Peng and Akhil Raj and Ramin Zabih and Curtis L. Cole",
+      "{DIRI}: Adversarial Patient Reidentification with Large Language Models for Evaluating Clinical Text Anonymization",
+      2025,
+      "AMIA Joint Summits on Translational Science Proceedings",
+      "355--364",
+      "2025"
+    ],
+    "gpt4o": [
+      "misc",
+      "{OpenAI}",
+      "{GPT-4o} System Card",
+      2024,
+      "arXiv:2410.21276",
+      ""
+    ],
+    "llama32": [
+      "misc",
+      "{Meta}",
+      "Llama 3.2: 3B Instruct Model Card",
+      2024,
+      "Model documentation",
+      ""
+    ],
+    "qwen25": [
+      "misc",
+      "An Yang and Baosong Yang and Beichen Zhang and Binyuan Hui and Bo Zheng and Bowen Yu and Chengyuan Li and Dayiheng Liu and Fei Huang and Haoran Wei and Huan Lin and Jian Yang and Jianhong Tu and Jianwei Zhang and Jianxin Yang and Jiaxi Yang and Jingren Zhou and Junyang Lin and Kai Dang and Keming Lu and Keqin Bao and Kexin Yang and Le Yu and Mei Li and Mingfeng Xue and Pei Zhang and Qin Zhu and Rui Men and Runji Lin and Tianhao Li and Tianyi Tang and Tingyu Xia and Xingzhang Ren and Xuancheng Ren and Yang Fan and Yang Su and Yichang Zhang and Yu Wan and Yuqiong Liu and Zeyu Cui and Zhenru Zhang and Zihan Qiu",
+      "{Qwen2.5} Technical Report",
+      2024,
+      "arXiv:2412.15115",
+      ""
+    ],
+    "qlora": [
+      "inproceedings",
+      "Tim Dettmers and Artidoro Pagnoni and Ari Holtzman and Luke Zettlemoyer",
+      "{QLoRA}: Efficient Finetuning of Quantized {LLMs}",
+      2023,
+      "Advances in Neural Information Processing Systems",
+      "10088--10115",
+      "36",
+      "10.52202/075280-0441"
+    ],
+    "mimicnote": [
+      "misc",
+      "{PhysioNet}",
+      "License for {MIMIC-IV-Note}: Deidentified Free-Text Clinical Notes, Version 2.2",
+      2026,
+      "PhysioNet Credentialed Health Data License 1.5.0",
+      ""
+    ],
+    "lora": [
+      "inproceedings",
+      "Edward J. Hu and Yelong Shen and Phillip Wallis and Zeyuan Allen-Zhu and Yuanzhi Li and Shean Wang and Lu Wang and Weizhu Chen",
+      "{LoRA}: Low-Rank Adaptation of Large Language Models",
+      2022,
+      "International Conference on Learning Representations",
+      ""
+    ],
+    "dppeft": [
+      "inproceedings",
+      "Da Yu and Saurabh Naik and Arturs Backurs and Sivakanth Gopi and Huseyin A. Inan and Gautam Kamath and Janardhan Kulkarni and Yin Tat Lee and Andre Manoel and Lukas Wutschitz and Sergey Yekhanin and Huishuai Zhang",
+      "Differentially Private Fine-Tuning of Language Models",
+      2022,
+      "International Conference on Learning Representations",
+      ""
+    ],
+    "dpstrong": [
+      "inproceedings",
+      "Xuechen Li and Florian Tramèr and Percy Liang and Tatsunori Hashimoto",
+      "Large Language Models Can Be Strong Differentially Private Learners",
+      2022,
+      "International Conference on Learning Representations",
+      ""
+    ],
+    "guo": [
+      "inproceedings",
+      "Chuan Guo and Geoff Pleiss and Yu Sun and Kilian Q. Weinberger",
+      "On Calibration of Modern Neural Networks",
+      2017,
+      "Proceedings of the 34th International Conference on Machine Learning",
+      "1321--1330",
+      "70"
+    ],
+    "staab": [
+      "inproceedings",
+      "Robin Staab and Mark Vero and Mislav Balunović and Martin Vechev",
+      "Beyond Memorization: Violating Privacy Via Inference with Large Language Models",
+      2024,
+      "International Conference on Learning Representations",
+      ""
+    ],
+    "propile": [
+      "inproceedings",
+      "Siwon Kim and Sangdoo Yun and Hwaran Lee and Martin Gubri and Sungroh Yoon and Seong Joon Oh",
+      "{ProPILE}: Probing Privacy Leakage in Large Language Models",
+      2023,
+      "Advances in Neural Information Processing Systems",
+      "",
+      "36"
+    ]
+  }
+}

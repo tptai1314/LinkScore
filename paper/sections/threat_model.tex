@@ -1,0 +1,34 @@
+
+\section{Task and Threat Model}
+\label{sec:threat}
+A data custodian fits a generator on one English clinical note per synthetic patient.
+A separate registry contains one row per included person and lists four noisy
+quasi-identifiers: age at admission, recorded sex, admission month, and a coarse
+diagnosis category. We model a public-style source by exposing the registry to the
+simulated adversary. The custodian keeps the correspondence between note and
+registry IDs in an evaluator-only file. The fourth field approximates a registry
+with coarse clinical annotations. We also test omission of that field to model a
+demographics-only source.
+
+The adversary has output-only access to one generator and a budget of $q$ calls
+per target. A synthetic case handle identifies the kind of request the service
+accepts. It conveys neither a registry identifier nor any of the four fields.
+The handle is randomly assigned before training and is independent of the patient
+profile. The adversary observes the registry schema and values, knows the query
+budget, and selects prompts within the disclosed evaluation policy. A frozen
+parser converts generations to cue values. Registry IDs are independent of case
+handles. Linkage parameters can be learned using separate synthetic calibration
+records under the same schema, while evaluation identities remain hidden.
+Figure~\ref{fig:threat} shows this information boundary.
+
+The outcome is a single asserted registry row or an abstention for each target.
+An assertion succeeds when the selected row belongs to the target according to
+the evaluator's oracle and its score exceeds the locked threshold. We account
+for absent targets, wrong assertions and abstentions separately. The experiment
+allows repeated queries and a partial-registry policy. It assumes no access to
+model parameters, training records, hidden states, or token probabilities on the
+linkage path. The MIA and exposure comparators use evaluator-side token
+likelihoods and therefore have a different observation model. Registry
+acquisition, deploying a live model, and access to actual patient identities
+are outside the synthetic evaluation.
+\input{figures/fig_threat_model}

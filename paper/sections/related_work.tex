@@ -1,0 +1,45 @@
+
+\section{Related Work}
+\paragraph{Training-data privacy.}
+Membership inference tests whether a record contributed to training
+\citep{shokri}. Clinical audits have studied member distinguishability
+in masked and generative models \citep{jagannatha}. Likelihood-ratio
+scoring addresses differences in intrinsic sample difficulty
+\citep{mireshghallah}. Neighborhood comparison uses perturbed references
+when matched reference models are unavailable \citep{mattern}.
+Pseudonymization can change clinical inputs without a corresponding
+improvement on a membership test \citep{vakili}. More generally, selection
+bias and distribution mismatch can confound pretraining membership
+benchmarks \citep{duan}. We use matched held-out synthetic notes and
+interpret membership and linkage as different endpoints.
+
+\paragraph{Extraction and contextual risk.}
+Training-data extraction establishes that emitted sequences can reflect
+training text \citep{extract}. Canary exposure scores memorization of a
+controlled secret \citep{secretsharer}. Medical BERT work tests recovered
+names and patient-condition associations \citep{lehman}. API-level PII
+audits distinguish extraction, inference, and reconstruction
+\citep{lukas}. \citet{pollet} verify recovered patient names in a
+budget-conditioned query audit, while \citet{ronaghi} study diagnosis
+and note leakage under graded access to information about already
+selected patients. MedPriv-Bench scores contextual disclosure in medical
+question answering \citep{medpriv}. \citet{privlm} compare multiple
+privacy endpoints for language models. The anonymous clinical audit
+in \citet{anchor48943} motivates our paired comparison across tuning
+settings. Our endpoint requires an output-to-registry match and
+independent identity verification.
+
+\paragraph{Re-identification and attribution.}
+Equivalence-class size provides a classic lens for anonymity under
+release of structured quasi-identifiers \citep{sweeney}. A prosecutor
+risk model conditions on a target being present \citep{elemam}.
+Our denominator also includes absent targets. Classical
+Fellegi--Sunter weights score agreement evidence \citep{fellegi}.
+Bayesian bipartite linkage models the assignment jointly
+\citep{sadinle}; we permit abstention and estimate decisions for
+separately queried targets. DIRI directly measures patient recovery
+from redacted clinical inputs \citep{diri}. Conversational
+$k$-anonymity decay measures shrinking synthetic anonymity sets as
+more facts are revealed \citep{kdecay}. Our design changes the
+tuning regime that produces the text, checks whether the selected
+row belongs to the source, and studies the role of registry noise.

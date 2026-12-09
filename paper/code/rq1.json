@@ -1,0 +1,30 @@
+{
+  "main": [
+    "llama_full",
+    "llama_qlora",
+    "llama_dp1",
+    "llama_dp8",
+    "qwen_qlora"
+  ],
+  "replication": [
+    "qwen_dp1",
+    "qwen_dp8"
+  ],
+  "seed": [
+    17,
+    31,
+    53
+  ],
+  "registry_seed": [
+    11,
+    29,
+    47
+  ],
+  "threshold": 0.9,
+  "nominal_noise": 0.1,
+  "nominal_coverage": 0.9,
+  "primary_budget": 8,
+  "bootstrap": 2000,
+  "plot_setting": "llama_qlora",
+  "experiment": "rq1"
+}

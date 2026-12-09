@@ -1,0 +1,39 @@
+
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,
+  shapes.geometric,shapes.symbols,decorations.pathreplacing,patterns,matrix}
+\definecolor{lsBlue}{HTML}{315C80}
+\definecolor{lsLightBlue}{HTML}{EBF3FA}
+\definecolor{lsRed}{HTML}{9B453E}
+\definecolor{lsLightRed}{HTML}{F9ECE8}
+\definecolor{lsGreen}{HTML}{276651}
+\definecolor{lsLightGreen}{HTML}{E5F3EA}
+\definecolor{lsPurple}{HTML}{654E80}
+\definecolor{lsLightPurple}{HTML}{F1ECF6}
+\definecolor{lsGray}{HTML}{57626D}
+\definecolor{lsLightGray}{HTML}{F1F4F5}
+\tikzset{
+  ls box/.style={rounded corners=2.5pt,line width=.65pt,align=center,
+    font=\footnotesize,inner sep=3pt,minimum height=9mm},
+  ls blue/.style={ls box,draw=lsBlue,fill=lsLightBlue},
+  ls red/.style={ls box,draw=lsRed,fill=lsLightRed},
+  ls green/.style={ls box,draw=lsGreen,fill=lsLightGreen},
+  ls gray/.style={ls box,draw=lsGray,fill=lsLightGray},
+  ls purple/.style={ls box,draw=lsPurple,fill=lsLightPurple},
+  ls heading/.style={font=\footnotesize\bfseries,anchor=west,inner sep=0pt},
+  ls note/.style={font=\footnotesize,align=center,inner sep=2pt},
+  ls flow/.style={-{Latex[length=2.1mm]},semithick,draw=lsBlue,
+      shorten >=2pt,shorten <=2pt},
+  ls control/.style={ls flow,dashed,draw=lsGray},
+  ls observe/.style={ls flow,densely dotted,draw=lsRed},
+  ls link/.style={ls flow,draw=lsGreen},
+  ls edge text/.style={midway,fill=white,inner sep=1pt,font=\footnotesize},
+  ls boundary/.style={draw=lsGray,dashed,rounded corners=3pt,inner sep=4pt}
+}
+\pgfplotsset{
+  compat=1.18,
+  ls axis/.style={font=\footnotesize,width=\columnwidth,height=44mm,
+    axis line style={lsGray},tick style={lsGray},grid=major,
+    grid style={draw=lsLightGray},legend style={draw=none,font=\footnotesize},
+    xlabel style={font=\footnotesize},ylabel style={font=\footnotesize}},
+  ls series/.style={lsGreen,semithick,mark=*,mark size=1.5pt}
+}

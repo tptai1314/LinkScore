@@ -1,0 +1,28 @@
+
+% Data sources: results/budget_plot.csv, results/noise_plot.csv,
+% and results/adaptive_plot.csv, emitted by code/evaluate.py.
+\newcommand{\linkcurve}[5]{%
+  \begin{tikzpicture}
+  \begin{axis}[ls axis,width=.315\textwidth,height=43mm,
+      xlabel={#2},ylabel={Target fraction},xmin=#3,xmax=#4,ymin=0,ymax=1,
+      title={#1},title style={font=\footnotesize\bfseries}]
+    \IfFileExists{results/#5_plot.csv}{%
+      \addplot[ls series] table[col sep=comma,x=x,y=link]{results/#5_plot.csv};
+      \addplot[lsRed,dashed,semithick,mark=square*,mark size=1.4pt] table[col sep=comma,x=x,y=wrong]{results/#5_plot.csv};
+    }{%
+      \node[align=center,font=\footnotesize,text=lsGray] at
+        (rel axis cs:.5,.52) {Data pending};
+    }%
+  \end{axis}
+  \end{tikzpicture}}
+\begin{figure*}[!t]
+\centering
+\linkcurve{(a) Query budget}{Calls per target}{0}{32}{budget}\hfill
+\linkcurve{(b) Registry noise}{Perturbation probability}{0}{.4}{noise}\hfill
+\linkcurve{(c) Adaptive attacker}{Retained row fraction}{0}{1}{adaptive}
+\caption{\textbf{The three sweeps vary information available to the auditor.}
+Panels show the planned reporting axes for calls per target, registry cell
+perturbation, and partial-registry coverage under the adaptive policy. With data, circles show LinkScore and dashed squares show wrong-link rates.
+\IfFileExists{results/adaptive_plot.csv}{}{\placeholder}}
+\label{fig:curves}
+\end{figure*}

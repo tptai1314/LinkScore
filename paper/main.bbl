@@ -1,0 +1,353 @@
+\begin{thebibliography}{42}
+\providecommand{\natexlab}[1]{#1}
+
+\bibitem[{Abadi et~al.(2016)Abadi, Chu, Goodfellow, McMahan, Mironov, Talwar,
+  and Zhang}]{abadi}
+Martin Abadi, Andy Chu, Ian Goodfellow, H.~Brendan McMahan, Ilya Mironov, Kunal
+  Talwar, and Li~Zhang. 2016.
+\newblock \href {https://doi.org/10.1145/2976749.2978318} {{Deep Learning with
+  Differential Privacy}}.
+\newblock In \emph{Proceedings of the 2016 ACM SIGSAC Conference on Computer
+  and Communications Security}, pages 308--318.
+
+\bibitem[{{Anonymous}(2027{\natexlab{a}})}]{anchor58413}
+{Anonymous}. 2027{\natexlab{a}}.
+\newblock \href {https://openreview.net/forum?id=6YSRWeZUVW} {{Adversarial
+  Accuracy Misses What Linear Probes Still Infer from Anonymized Text}}.
+\newblock Anonymous ICLR 2027 submission under review.
+
+\bibitem[{{Anonymous}(2027{\natexlab{b}})}]{anchor48943}
+{Anonymous}. 2027{\natexlab{b}}.
+\newblock \href {https://openreview.net/forum?id=gLbaA3jrFe} {{Don't Call It
+  Privacy Until You Pick a Metric: Joint Auditing of Fine-Tuning and Privacy
+  Metrics in Clinical {LLMs}}}.
+\newblock Anonymous ICLR 2027 submission under review.
+
+\bibitem[{Carlini et~al.(2022)Carlini, Chien, Nasr, Song, Terzis, and
+  Tram{\`e}r}]{lira}
+Nicholas Carlini, Steve Chien, Milad Nasr, Shuang Song, Andreas Terzis, and
+  Florian Tram{\`e}r. 2022.
+\newblock \href {https://doi.org/10.1109/sp46214.2022.9833649} {{Membership
+  Inference Attacks From First Principles}}.
+\newblock In \emph{2022 IEEE Symposium on Security and Privacy (SP)}, pages
+  1897--1914.
+
+\bibitem[{Carlini et~al.(2019)Carlini, Liu, Erlingsson, Kos, and
+  Song}]{secretsharer}
+Nicholas Carlini, Chang Liu, {\'U}lfar Erlingsson, Jernej Kos, and Dawn Song.
+  2019.
+\newblock \href
+  {https://www.usenix.org/conference/usenixsecurity19/presentation/carlini}
+  {{The Secret Sharer: Evaluating and Testing Unintended Memorization in Neural
+  Networks}}.
+\newblock In \emph{28th USENIX Security Symposium}, pages 267--284.
+
+\bibitem[{Carlini et~al.(2021)Carlini, Tram{\`e}r, Wallace, Jagielski,
+  Herbert-Voss, Lee, Roberts, Brown, Song, Erlingsson, Oprea, and
+  Raffel}]{extract}
+Nicholas Carlini, Florian Tram{\`e}r, Eric Wallace, Matthew Jagielski, Ariel
+  Herbert-Voss, Katherine Lee, Adam Roberts, Tom Brown, Dawn Song, {\'U}lfar
+  Erlingsson, Alina Oprea, and Colin Raffel. 2021.
+\newblock \href
+  {https://www.usenix.org/conference/usenixsecurity21/presentation/carlini-extracting}
+  {{Extracting Training Data from Large Language Models}}.
+\newblock In \emph{30th USENIX Security Symposium}, pages 2633--2650.
+
+\bibitem[{DeLong et~al.(1988)DeLong, DeLong, and Clarke-Pearson}]{delong}
+Elizabeth~R. DeLong, David~M. DeLong, and Daniel~L. Clarke-Pearson. 1988.
+\newblock \href {https://doi.org/10.2307/2531595} {{Comparing the Areas under
+  Two or More Correlated Receiver Operating Characteristic Curves: A
+  Nonparametric Approach}}.
+\newblock \emph{Biometrics}, 44(3):837.
+
+\bibitem[{Dettmers et~al.(2023)Dettmers, Pagnoni, Holtzman, and
+  Zettlemoyer}]{qlora}
+Tim Dettmers, Artidoro Pagnoni, Ari Holtzman, and Luke Zettlemoyer. 2023.
+\newblock \href {https://doi.org/10.52202/075280-0441} {{{QLoRA}: Efficient
+  Finetuning of Quantized {LLMs}}}.
+\newblock In \emph{Advances in Neural Information Processing Systems},
+  volume~36, pages 10088--10115.
+
+\bibitem[{Duan et~al.(2024)Duan, Suri, Mireshghallah, Min, Shi, Zettlemoyer,
+  Tsvetkov, Choi, Evans, and Hajishirzi}]{duan}
+Michael Duan, Anshuman Suri, Niloofar Mireshghallah, Sewon Min, Weijia Shi,
+  Luke Zettlemoyer, Yulia Tsvetkov, Yejin Choi, David Evans, and Hannaneh
+  Hajishirzi. 2024.
+\newblock \href {https://openreview.net/pdf?id=av0D19pSkU} {{Do Membership
+  Inference Attacks Work on Large Language Models?}}
+\newblock In \emph{Conference on Language Modeling}.
+
+\bibitem[{Efron(1979)}]{efron}
+B.~Efron. 1979.
+\newblock \href {https://doi.org/10.1214/aos/1176344552} {{Bootstrap Methods:
+  Another Look at the Jackknife}}.
+\newblock \emph{The Annals of Statistics}, 7(1):1--26.
+
+\bibitem[{Emam and Dankar(2008)}]{elemam}
+Khaled~El Emam and Fida~Kamal Dankar. 2008.
+\newblock \href {https://doi.org/10.1197/jamia.M2716} {{Protecting Privacy
+  Using k-Anonymity}}.
+\newblock \emph{Journal of the American Medical Informatics Association},
+  15(5):627--637.
+
+\bibitem[{Fellegi and Sunter(1969)}]{fellegi}
+Ivan~P. Fellegi and Alan~B. Sunter. 1969.
+\newblock \href {https://doi.org/10.1080/01621459.1969.10501049} {{A Theory for
+  Record Linkage}}.
+\newblock \emph{Journal of the American Statistical Association},
+  64(328):1183--1210.
+
+\bibitem[{Guan et~al.(2026)Guan, Yu, Kwok, Du, Feng, Li, Qin, and
+  Hui}]{medpriv}
+Shaowei Guan, Zhai Yu, Hin-Chi Kwok, Jiawei Du, Xinyu Feng, Jing Li, Jing Qin,
+  and Vivian Hui. 2026.
+\newblock \href {https://doi.org/10.18653/2026.emnlp-main.1157}
+  {{{M}ed{P}riv-Bench: Benchmarking the Privacy-Utility Trade-off of Large
+  Language Models in Medical Open-Ended Question Answering}}.
+\newblock In \emph{Proceedings of the 2026 Conference on Empirical Methods in
+  Natural Language Processing}, pages 26512--26532, Budapest, Hungary.
+  Association for Computational Linguistics.
+
+\bibitem[{Guo et~al.(2017)Guo, Pleiss, Sun, and Weinberger}]{guo}
+Chuan Guo, Geoff Pleiss, Yu~Sun, and Kilian~Q. Weinberger. 2017.
+\newblock \href {https://proceedings.mlr.press/v70/guo17a.html} {{On
+  Calibration of Modern Neural Networks}}.
+\newblock In \emph{Proceedings of the 34th International Conference on Machine
+  Learning}, volume~70, pages 1321--1330.
+
+\bibitem[{Hu et~al.(2022)Hu, Shen, Wallis, Allen-Zhu, Li, Wang, Wang, and
+  Chen}]{lora}
+Edward~J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean
+  Wang, Lu~Wang, and Weizhu Chen. 2022.
+\newblock \href {https://openreview.net/forum?id=nZeVKeeFYf9} {{{LoRA}:
+  Low-Rank Adaptation of Large Language Models}}.
+\newblock In \emph{International Conference on Learning Representations}.
+
+\bibitem[{Jagannatha et~al.(2021)Jagannatha, Rawat, and Yu}]{jagannatha}
+Abhyuday Jagannatha, Bhanu Pratap~Singh Rawat, and Hong Yu. 2021.
+\newblock \href {https://arxiv.org/abs/2104.08305} {{Membership Inference
+  Attack Susceptibility of Clinical Language Models}}.
+\newblock arXiv:2104.08305.
+
+\bibitem[{KENDALL(1945)}]{kendall}
+M.~G. KENDALL. 1945.
+\newblock \href {https://doi.org/10.1093/biomet/33.3.239} {{THE TREATMENT OF
+  TIES IN RANKING PROBLEMS}}.
+\newblock \emph{Biometrika}, 33(3):239--251.
+
+\bibitem[{Kim et~al.(2023)Kim, Yun, Lee, Gubri, Yoon, and Oh}]{propile}
+Siwon Kim, Sangdoo Yun, Hwaran Lee, Martin Gubri, Sungroh Yoon, and Seong~Joon
+  Oh. 2023.
+\newblock \href
+  {https://proceedings.neurips.cc/paper_files/paper/2023/hash/420678bb4c8251ab30e765bc27c3b047-Abstract.html}
+  {{{ProPILE}: Probing Privacy Leakage in Large Language Models}}.
+\newblock In \emph{Advances in Neural Information Processing Systems},
+  volume~36.
+
+\bibitem[{Lehman et~al.(2021)Lehman, Jain, Pichotta, Goldberg, and
+  Wallace}]{lehman}
+Eric Lehman, Sarthak Jain, Karl Pichotta, Yoav Goldberg, and Byron~C. Wallace.
+  2021.
+\newblock \href {https://doi.org/10.18653/v1/2021.naacl-main.73} {{Does {BERT}
+  Pretrained on Clinical Notes Reveal Sensitive Data?}}
+\newblock In \emph{Proceedings of the 2021 Conference of the {N}orth {A}merican
+  Chapter of the {A}ssociation for {C}omputational {L}inguistics: Human
+  Language Technologies}, pages 946--959, Online. Association for Computational
+  Linguistics.
+
+\bibitem[{Li et~al.(2024)Li, Guo, Li, Fan, Hu, Liu, Chan, Yao, Yao, and
+  Song}]{privlm}
+Haoran Li, Dadi Guo, Donghao Li, Wei Fan, Qi~Hu, Xin Liu, Chunkit Chan, Duanyi
+  Yao, Yuan Yao, and Yangqiu Song. 2024.
+\newblock \href {https://doi.org/10.18653/v1/2024.acl-long.4}
+  {{{P}riv{LM}-Bench: A Multi-level Privacy Evaluation Benchmark for Language
+  Models}}.
+\newblock In \emph{Proceedings of the 62nd Annual Meeting of the {A}ssociation
+  for {C}omputational {L}inguistics (Volume 1: Long Papers)}, pages 54--73,
+  Bangkok, Thailand. Association for Computational Linguistics.
+
+\bibitem[{Li et~al.(2022{\natexlab{a}})Li, Xu, and Grannis}]{daggy}
+Xiaochun Li, Huiping Xu, and Shaun Grannis. 2022{\natexlab{a}}.
+\newblock \href {https://doi.org/10.2196/33775} {{The Data-Adaptive
+  Fellegi-Sunter Model for Probabilistic Record Linkage: Algorithm Development
+  and Validation for Incorporating Missing Data and Field Selection}}.
+\newblock \emph{Journal of Medical Internet Research}, 24(9):e33775.
+
+\bibitem[{Li et~al.(2022{\natexlab{b}})Li, Tram{\`e}r, Liang, and
+  Hashimoto}]{dpstrong}
+Xuechen Li, Florian Tram{\`e}r, Percy Liang, and Tatsunori Hashimoto.
+  2022{\natexlab{b}}.
+\newblock \href {https://openreview.net/pdf?id=bVuP3ltATMz} {{Large Language
+  Models Can Be Strong Differentially Private Learners}}.
+\newblock In \emph{International Conference on Learning Representations}.
+
+\bibitem[{Lukas et~al.(2023)Lukas, Salem, Sim, Tople, Wutschitz, and
+  Zanella-B{\'e}guelin}]{lukas}
+Nils Lukas, Ahmed Salem, Robert Sim, Shruti Tople, Lukas Wutschitz, and
+  Santiago Zanella-B{\'e}guelin. 2023.
+\newblock \href {https://doi.org/10.1109/sp46215.2023.10179300} {{Analyzing
+  Leakage of Personally Identifiable Information in Language Models}}.
+\newblock In \emph{2023 IEEE Symposium on Security and Privacy (SP)}, pages
+  346--363.
+
+\bibitem[{Mattern et~al.(2023)Mattern, Mireshghallah, Jin, Sch{\"o}lkopf,
+  Sachan, and Berg-Kirkpatrick}]{mattern}
+Justus Mattern, Fatemehsadat Mireshghallah, Zhijing Jin, Bernhard
+  Sch{\"o}lkopf, Mrinmaya Sachan, and Taylor Berg-Kirkpatrick. 2023.
+\newblock \href {https://doi.org/10.18653/v1/2023.findings-acl.719}
+  {{Membership Inference Attacks against Language Models via Neighbourhood
+  Comparison}}.
+\newblock In \emph{Findings of the {A}ssociation for {C}omputational
+  {L}inguistics: {ACL} 2023}, pages 11330--11343, Toronto, Canada. Association
+  for Computational Linguistics.
+
+\bibitem[{{Meta}(2024)}]{llama32}
+{Meta}. 2024.
+\newblock \href {https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct}
+  {{Llama 3.2: 3B Instruct Model Card}}.
+\newblock Model documentation.
+
+\bibitem[{Mireshghallah et~al.(2022)Mireshghallah, Goyal, Uniyal,
+  Berg-Kirkpatrick, and Shokri}]{mireshghallah}
+Fatemehsadat Mireshghallah, Kartik Goyal, Archit Uniyal, Taylor
+  Berg-Kirkpatrick, and Reza Shokri. 2022.
+\newblock \href {https://doi.org/10.18653/v1/2022.emnlp-main.570} {{Quantifying
+  Privacy Risks of Masked Language Models Using Membership Inference Attacks}}.
+\newblock In \emph{Proceedings of the 2022 Conference on Empirical Methods in
+  Natural Language Processing}, pages 8332--8347, Abu Dhabi, United Arab
+  Emirates. Association for Computational Linguistics.
+
+\bibitem[{Mironov(2017)}]{mironov}
+Ilya Mironov. 2017.
+\newblock \href {https://doi.org/10.1109/csf.2017.11} {{R{\'e}nyi Differential
+  Privacy}}.
+\newblock In \emph{2017 IEEE 30th Computer Security Foundations Symposium
+  (CSF)}, pages 263--275.
+
+\bibitem[{Morris et~al.(2025)Morris, Campion, Nutheti, Peng, Raj, Zabih, and
+  Cole}]{diri}
+John~X. Morris, Thomas~R. Campion, Jr., Sri~Laasya Nutheti, Yifan Peng, Akhil
+  Raj, Ramin Zabih, and Curtis~L. Cole. 2025.
+\newblock \href {https://pmc.ncbi.nlm.nih.gov/articles/PMC12150728/} {{{DIRI}:
+  Adversarial Patient Reidentification with Large Language Models for
+  Evaluating Clinical Text Anonymization}}.
+\newblock \emph{AMIA Joint Summits on Translational Science Proceedings},
+  2025:355--364.
+
+\bibitem[{{OpenAI}(2024)}]{gpt4o}
+{OpenAI}. 2024.
+\newblock \href {https://arxiv.org/abs/2410.21276} {{{GPT-4o} System Card}}.
+\newblock arXiv:2410.21276.
+
+\bibitem[{{PhysioNet}(2026)}]{mimicnote}
+{PhysioNet}. 2026.
+\newblock \href {https://physionet.org/content/mimic-iv-note/view-license/2.2/}
+  {{License for {MIMIC-IV-Note}: Deidentified Free-Text Clinical Notes, Version
+  2.2}}.
+\newblock PhysioNet Credentialed Health Data License 1.5.0.
+
+\bibitem[{Pollet et~al.(2026)Pollet, Nikitin, Wang, Gupta, Elhadad, and
+  Gursoy}]{pollet}
+Florent Pollet, Kirill Nikitin, Tong Wang, Rahul Gupta, No{\'e}mie Elhadad, and
+  Gamze Gursoy. 2026.
+\newblock \href {https://proceedings.mlr.press/v340/pollet26a.html} {{Privacy
+  Audits for Clinical Large Language Models}}.
+\newblock In \emph{Proceedings of the 11th Machine Learning for Healthcare
+  Conference}, volume 340, pages 1517--1536.
+
+\bibitem[{Ronaghi et~al.(2026)Ronaghi, Tonekaboni, Stempfle, Utti, Cahoon,
+  Hendrix, Vala, Ghassemi, and Alsentzer}]{ronaghi}
+Sasha Ronaghi, Sana Tonekaboni, Lena Stempfle, Vivian Utti, Jordan~Li Cahoon,
+  Nathaniel Hendrix, Ayin Vala, Marzyeh Ghassemi, and Emily Alsentzer. 2026.
+\newblock \href {https://doi.org/10.18653/2026.emnlp-main.2388} {{Clinically
+  Grounded Privacy Evaluation of Medical {LM}s}}.
+\newblock In \emph{Proceedings of the 2026 Conference on Empirical Methods in
+  Natural Language Processing}, pages 54266--54295, Budapest, Hungary.
+  Association for Computational Linguistics.
+
+\bibitem[{Sadinle(2017)}]{sadinle}
+Mauricio Sadinle. 2017.
+\newblock \href {https://doi.org/10.1080/01621459.2016.1148612} {{Bayesian
+  Estimation of Bipartite Matchings for Record Linkage}}.
+\newblock \emph{Journal of the American Statistical Association},
+  112(518):600--612.
+
+\bibitem[{Sayers et~al.(2016)Sayers, Ben-Shlomo, Blom, and Steele}]{harron}
+Adrian Sayers, Yoav Ben-Shlomo, Ashley~W Blom, and Fiona Steele. 2016.
+\newblock \href {https://doi.org/10.1093/ije/dyv322} {{Probabilistic record
+  linkage}}.
+\newblock \emph{International Journal of Epidemiology}, 45(3):954--964.
+
+\bibitem[{Shokri et~al.(2017)Shokri, Stronati, Song, and Shmatikov}]{shokri}
+Reza Shokri, Marco Stronati, Congzheng Song, and Vitaly Shmatikov. 2017.
+\newblock \href {https://doi.org/10.1109/sp.2017.41} {{Membership Inference
+  Attacks Against Machine Learning Models}}.
+\newblock In \emph{2017 IEEE Symposium on Security and Privacy (SP)}, pages
+  3--18.
+
+\bibitem[{Staab et~al.(2024)Staab, Vero, Balunovi{\'c}, and Vechev}]{staab}
+Robin Staab, Mark Vero, Mislav Balunovi{\'c}, and Martin Vechev. 2024.
+\newblock \href
+  {https://openreview.net/pdf/0174f3bf08c7c34d3feb07ca6e5b488bb3efc21c.pdf}
+  {{Beyond Memorization: Violating Privacy Via Inference with Large Language
+  Models}}.
+\newblock In \emph{International Conference on Learning Representations}.
+
+\bibitem[{SWEENEY(2002)}]{sweeney}
+LATANYA SWEENEY. 2002.
+\newblock \href {https://doi.org/10.1142/s0218488502001648} {{k-ANONYMITY: A
+  MODEL FOR PROTECTING PRIVACY}}.
+\newblock \emph{International Journal of Uncertainty, Fuzziness and
+  Knowledge-Based Systems}, 10(05):557--570.
+
+\bibitem[{Vakili and Dalianis(2023)}]{vakili}
+Thomas Vakili and Hercules Dalianis. 2023.
+\newblock \href {https://aclanthology.org/2023.nodalida-1.33/} {{Using
+  Membership Inference Attacks to Evaluate Privacy-Preserving Language Modeling
+  Fails for Pseudonymizing Data}}.
+\newblock In \emph{Proceedings of the 24th {N}ordic Conference on Computational
+  Linguistics ({N}o{D}a{L}i{D}a)}, pages 318--323, T{\'o}rshavn, Faroe Islands.
+  University of Tartu Library.
+
+\bibitem[{Walonoski et~al.(2018)Walonoski, Kramer, Nichols, Quina, Moesel,
+  Hall, Duffett, Dube, Gallagher, and McLachlan}]{synthea}
+Jason Walonoski, Mark Kramer, Joseph Nichols, Andre Quina, Chris Moesel, Dylan
+  Hall, Carlton Duffett, Kudakwashe Dube, Thomas Gallagher, and Scott
+  McLachlan. 2018.
+\newblock \href {https://doi.org/10.1093/jamia/ocx079} {{Synthea: An approach,
+  method, and software mechanism for generating synthetic patients and the
+  synthetic electronic health care record}}.
+\newblock \emph{Journal of the American Medical Informatics Association},
+  25(3):230--238.
+
+\bibitem[{Weatherhead et~al.(2026)Weatherhead, Hasan, Weatherhead, Golovko,
+  Grant, Garcia, Certuche, Powell, Abril, and McCaffrey}]{kdecay}
+James Weatherhead, Azra Hasan, Jake Weatherhead, George Golovko, Bradley Grant,
+  Juan~David Garcia, Hugo~Sebastian Certuche, Reuben~Peter Powell, Jose~Marri
+  Abril, and Peter McCaffrey. 2026.
+\newblock \href {https://doi.org/10.3389/fdgth.2026.1832168} {{K-anonymity
+  decay in multi-turn clinical large language model conversations}}.
+\newblock \emph{Frontiers in Digital Health}, 8.
+
+\bibitem[{Yang et~al.(2024)Yang, Yang, Zhang, Hui, Zheng, Yu, Li, Liu, Huang,
+  Wei, Lin, Yang, Tu, Zhang, Yang, Yang, Zhou, Lin, Dang, Lu, Bao, Yang, Yu,
+  Li, Xue, Zhang, Zhu, Men, Lin, Li, Tang, Xia, Ren, Ren, Fan, Su, Zhang, Wan,
+  Liu, Cui, Zhang, and Qiu}]{qwen25}
+An~Yang, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo~Zheng, Bowen Yu,
+  Chengyuan Li, Dayiheng Liu, Fei Huang, Haoran Wei, Huan Lin, Jian Yang,
+  Jianhong Tu, Jianwei Zhang, Jianxin Yang, Jiaxi Yang, Jingren Zhou, Junyang
+  Lin, Kai Dang, and 23 others. 2024.
+\newblock \href {https://arxiv.org/abs/2412.15115} {{{Qwen2.5} Technical
+  Report}}.
+\newblock arXiv:2412.15115.
+
+\bibitem[{Yu et~al.(2022)Yu, Naik, Backurs, Gopi, Inan, Kamath, Kulkarni, Lee,
+  Manoel, Wutschitz, Yekhanin, and Zhang}]{dppeft}
+Da~Yu, Saurabh Naik, Arturs Backurs, Sivakanth Gopi, Huseyin~A. Inan, Gautam
+  Kamath, Janardhan Kulkarni, Yin~Tat Lee, Andre Manoel, Lukas Wutschitz,
+  Sergey Yekhanin, and Huishuai Zhang. 2022.
+\newblock \href {https://openreview.net/pdf?id=Q42f0dfjECO} {{Differentially
+  Private Fine-Tuning of Language Models}}.
+\newblock In \emph{International Conference on Learning Representations}.
+
+\end{thebibliography}

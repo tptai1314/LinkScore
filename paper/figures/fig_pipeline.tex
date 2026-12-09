@@ -1,0 +1,33 @@
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[x=\textwidth,y=1cm]
+  \path[use as bounding box] (0,0) rectangle (1,3.14);
+  \node[ls blue,text width=.19\textwidth] (a) at (.115,1.68)
+    {\textbf{1 \enspace Build}\\Synthetic notes\\and noisy registry};
+  \node[ls blue,text width=.19\textwidth] (b) at (.37,1.68)
+    {\textbf{2 \enspace Fine-tune}\\Two backbones\\Three tuning families};
+  \node[ls green,text width=.19\textwidth] (c) at (.63,1.68)
+    {\textbf{3 \enspace Measure}\\Elicit, parse, link\\and verify};
+  \node[ls purple,text width=.19\textwidth] (d) at (.885,1.68)
+    {\textbf{4 \enspace Compare}\\Bootstrap intervals\\and rank agreement};
+  \draw[ls flow] (a.east) -- (b.west);
+  \draw[ls flow] (b.east) -- (c.west);
+  \draw[ls link] (c.east) -- (d.west);
+  \path (a.east) -- (b.west) node[ls edge text,above=3pt] {Notes};
+  \path (b.east) -- (c.west) node[ls edge text,above=3pt] {Model};
+  \path (c.east) -- (d.west) node[ls edge text,above=3pt] {Rates};
+  \begin{scope}[on background layer]
+    \node[ls boundary,fit=(a)(b),inner sep=5pt] {};
+  \end{scope}
+  \node[ls heading,text=lsGray] at (.015,2.94) {Synthetic training boundary};
+  \draw[ls control] (a.south) -- (.115,.54) -| node[pos=.41,ls edge text,below=1pt]
+    {Noisy candidate registry} (c.south);
+\end{tikzpicture}
+\caption{\textbf{LinkScore joins a generation audit to a registry audit.}
+The four stages use a common synthetic cohort. The dashed connection
+passes an auxiliary registry, the solid arrows carry notes, access to a
+trained generator, and verified rates, and the dashed outline marks the
+training boundary.}
+\label{fig:pipeline}
+\end{figure*}

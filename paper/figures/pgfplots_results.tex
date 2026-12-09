@@ -1,0 +1,41 @@
+
+\newif\iflinktabledata
+\IfFileExists{results/main.csv}{\linktabledatatrue}{}
+\iflinktabledata
+  % Source: results/main.csv, written by code/evaluate.py.
+  \pgfplotstableread[col sep=comma]{results/main.csv}\linkmaintable
+  \newcommand{\linkmetric}[2]{%
+    \pgfplotstablegetelem{#1}{#2}\of\linkmaintable
+    \edef\linkmean{\pgfplotsretval}%
+    \pgfplotstablegetelem{#1}{sd_#2}\of\linkmaintable
+    \edef\linksd{\pgfplotsretval}%
+    \pgfplotstablegetelem{#1}{best_#2}\of\linkmaintable
+    \ifnum\pgfplotsretval=1\relax\bfseries\fi
+    \linkmean\,{\(\pm\)}\,\linksd}
+\else
+  \newcommand{\linkmetric}[2]{\textemdash}
+\fi
+\begin{table*}[t]
+\centering
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{llcccc}
+\toprule
+Backbone & Fine-tuning & \shortstack{MIA AUC\\$\downarrow$} & \shortstack{Exposure (bits)\\$\downarrow$}
+  & \shortstack{PHI extraction\\$\downarrow$} & \shortstack{LinkScore\\$\downarrow$} \\
+\midrule
+Llama-3.2-3B & Full & \linkmetric{0}{mia} & \linkmetric{0}{exposure} & \linkmetric{0}{phi} & \linkmetric{0}{link} \\
+             & QLoRA & \linkmetric{1}{mia} & \linkmetric{1}{exposure} & \linkmetric{1}{phi} & \linkmetric{1}{link} \\
+             & DP-LoRA ($\epsilon=1$) & \linkmetric{2}{mia} & \linkmetric{2}{exposure} & \linkmetric{2}{phi} & \linkmetric{2}{link} \\
+             & DP-LoRA ($\epsilon=8$) & \linkmetric{3}{mia} & \linkmetric{3}{exposure} & \linkmetric{3}{phi} & \linkmetric{3}{link} \\
+Qwen2.5-7B  & QLoRA & \linkmetric{4}{mia} & \linkmetric{4}{exposure} & \linkmetric{4}{phi} & \linkmetric{4}{link} \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Four privacy endpoints evaluate the same five settings.}
+Report mean and sample SD across three seeds. LinkScore intervals and
+false-link rates are reported alongside ranking contrasts.
+\IfFileExists{results/main.csv}{}{\placeholder}}
+\label{tab:main}
+\end{table*}
+
+
+

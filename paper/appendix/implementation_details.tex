@@ -1,0 +1,84 @@
+
+\section{Implementation and Reproducibility}
+\label{app:impl}
+\input{figures/fig_experimental_setup}
+\input{figures/fig_curves}
+
+\paragraph{Cohort manifest.}
+Record the Synthea release, seed, geography, export module and eligibility
+yield. Synthea code is Apache 2.0. Cohort manifests distinguish the target
+training patients (5,000), independent calibration (1,000), MIA nonmembers
+(1,000), open-world negatives (1,000), registry distractors (1,000), and
+additional pilot training patients. Stable opaque identifiers fix pairings
+within experiments. Private oracle identifiers and target handles use
+different namespaces. Card revisions, note-generation parameters, prompt
+hashes, template and vocabulary hashes and structural validation outcomes
+belong in the manifest. The author will verify downstream release permissions
+for synthetic artifacts and GPT-4o outputs. Meta's Llama 3.2 Community
+License and the Qwen2.5-7B Apache 2.0 license apply to the corresponding
+base model artifacts.
+
+\paragraph{Data quality.}
+For each profile, record the locked admission encounter, age and month as
+separate fields, age capping, diagnosis taxonomy mapping, and the identifier
+format. In the generation prompt, ask for a clinically plausible summary with
+the known fictional age, sex, admission month and diagnosis, and preserve
+the surrogate ID. Reject generated notes with ambiguous or contradictory
+target fields. Log failures and retries, and retain English style strata
+for parser analysis. Hold out patients before generating any training
+or control strings. Register the realized proportion of template duplicates
+within and across cohorts and report an analysis without their contribution.
+
+\paragraph{Adapters and optimizer.}
+LoRA represents low-rank changes in frozen projections \citep{lora}.
+Use rank 16, scaling 32, dropout 0, and the attention projections
+$q,k,v,o$ for every adapter setting. Set the maximum note length to 512
+tokens, effective batch target 32 and one training pass as a pilot
+configuration. Use an initial learning rate of $2\times10^{-4}$ for
+adapter conditions and $2\times10^{-5}$ for full tuning, BF16 computation
+and an 8-bit full-tuning optimizer. Predefine the final common number of
+steps after the synthetic pilot. For DP-LoRA, sample patient units with a
+Poisson mechanism, clip each full adapter gradient to norm 1, and use
+an RDP accountant to select Gaussian noise for the registered step count.
+Log noise, sampling probability, achieved $\epsilon$, $\delta$ and stopping
+rule. Report operator, peak memory, optimizer state and memory validation.
+Private adaptation with sparse updates has prior precedent
+\citep{dppeft}. Loss alignment and hyperparameters can influence utility
+under DP \citep{dpstrong}.
+
+\paragraph{Field comparisons.}
+Use exact matches for normalized month, recorded sex and diagnosis category.
+Bin age as exact, near (one or two years), different, or unavailable.
+Exclude note text referring to someone other than the patient. Calibration
+uses per-field multinomial counts with add-one smoothing. The null weight
+and row weights sum to one. Maintain one oracle true row or an explicit
+absence. Reuse the nominal weights for the main noise sweep and report
+noise-specific fitting separately if run. Record the proper multiclass
+log score $-\log p(r_i^\dagger\mid x_{it})$, treating absence as its own
+class, and a reliability diagram of top confidence versus correctness
+\citep{guo}. Report per-output calibration and selective correctness as
+a function of query count. Clinical linkage practice motivates separately
+describing preprocessing and linkage error \citep{harron}.
+
+\paragraph{Paired uncertainty.}
+For each seed, produce a patient-indexed record of correct, wrong and
+abstained decisions at each budget. Draw 2,000 paired bootstrap resamples,
+using the same draws across all methods and budgets. Recompute each
+metric under its membership or candidate-set sampling rules. Bootstrap
+estimates target the sampling variability under the empirical population
+\citep{efron}. Scores computed on common individuals can correlate
+\citep{delong}. Use percentile intervals for estimates, Bonferroni-adjusted
+percentile intervals for the two primary contrasts, and max-deviation
+bootstrap bands for the RQ2 stability check. At boundary values
+report the event count, denominator and finite-sample resolution alongside
+the interval. Keep all three seed results visible, with their standard
+deviations and checkpoint-conditioned uncertainty labeled distinctly.
+
+\paragraph{Reporting contract.}
+For each run, record patient count and manifest hashes, checkpoint and
+software revisions, training regime, accountant output, sampling settings,
+hardware, token counts, generation retries, time, registry seed, prespecified
+thresholds, and metric provenance. Store private run logs separately from
+releaseable aggregates. The code scaffold accepts held-out calibration and
+model traces and emits results with stable schemas. The reproducibility
+checklist in the project accompanies the paper.

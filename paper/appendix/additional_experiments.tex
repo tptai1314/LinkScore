@@ -1,0 +1,26 @@
+
+\section{Additional Experiments}
+\label{app:additional}
+Figure~\ref{fig:setup} summarizes the inputs and outputs.
+Figure~\ref{fig:curves} shows the budget, noise, and adaptive sweeps.
+The two Qwen DP-LoRA replications use the same cohorts and registry draws.
+
+\paragraph{Controls and ablations.}
+Run the fixed policy on untuned checkpoints and use a shuffled oracle
+to detect accidental matches. Compare source facts, parsed cues, and
+independently verified output cues. Drop each field in turn, test a
+demographics-only registry, and neutralize unavailable evidence.
+Report overall and covered-target scores alongside usable and attempted
+calls. Timeouts count as attempts. Contextual inference can occur
+without verbatim overlap \citep{staab}. Our case handles omit identifying
+facts of the kind used in conditioned probing \citep{propile}.
+
+\paragraph{Partial registry and output quality.}
+Give both policies the same nested subset, initial prompt, cap, decoder,
+threshold and selection score. After an ambiguous response, the adaptive
+policy sees the retained rows and past outputs, with a fixed field order
+for ties. Log the chosen cue and confidence. Retain the complete target
+denominator, and report covered-target yield and false assertions on
+absent controls. Compare valid discharge-style outputs and cue accuracy
+on held-out notes. Interpret these as output quality checks, and report
+checkpoint and registry variation separately from patient uncertainty.

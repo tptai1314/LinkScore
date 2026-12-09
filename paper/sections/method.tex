@@ -1,0 +1,94 @@
+
+\section{LinkScore}
+\label{sec:method}
+\input{figures/fig_pipeline}
+\paragraph{Observed cues.}
+For target $i$ and call $t$, let $x_{it}$ be the note-derived cue vector. For
+each candidate row $r\in\mathcal R$, comparison $g_f(x_{it},r)$ indicates
+agreement, disagreement, or unavailable evidence on field $f$. Age also has a
+near-match bin for differences of one or two years. The parser ignores
+negated diagnoses and cues attributed to relatives. Ambiguity and missing
+fields are carried through as unavailable values. Each comparison contributes
+one Fellegi--Sunter log likelihood ratio \citep{fellegi}:
+\begin{align}
+ w_{itr}
+ &=\sum_{f\in F}\log
+ \frac{m_f(g_f(x_{it},r))}{u_f(g_f(x_{it},r))}, \label{eq:fs}
+\end{align}
+where $m_f$ and $u_f$ denote comparison-pattern probabilities for matching and
+nonmatching pairs. Fit them on the independent calibration split with additive
+smoothing. Treat fields as conditionally independent for the working score.
+A missing-field-neutral sensitivity, which gives unavailable comparisons
+zero weight, diagnoses whether missingness is acting as a cue
+\citep{daggy}. We report any gain from this information by noise level.
+
+\paragraph{Posterior and abstention.}
+Let $\pi_0$ be the calibration estimate of no match and spread $1-\pi_0$
+equally across the $R$ registry rows. Under a working model in which candidate
+comparisons are conditionally independent given the true match hypothesis,
+normalizing the hypotheses gives
+\begin{equation}
+ p_{itr} =
+ \frac{\pi_r \exp(w_{itr})}
+ {\pi_0 + \sum_{s\in\mathcal R}\pi_s\exp(w_{its})}.
+ \label{eq:posterior}
+\end{equation}
+Here $\pi_r=(1-\pi_0)/R$. All hypotheses share the all-nonmatch comparison likelihood, which cancels
+from the ratio. The value is a model-based posterior. Rows share the
+generated cues, and real comparisons can violate the independence assumptions.
+Report calibration and proper scoring loss on held-out predictions before
+interpreting it as a probability. The primary $\pi_0$ is fixed to the
+nominal calibration condition before coverage stress tests. A coverage-aware
+re-estimation is a sensitivity check. A row must have at least two observed
+comparisons to be asserted, but every candidate contributes to the denominator.
+This preserves uncertainty from competing rows with missing data.
+
+For the first $q$ outputs, take the unique best candidate by its largest
+per-output score. A tie between rows, empty evidence, absence of an eligible
+row, or failure of the strict test $p>h$ gives abstention. Repeated queries do
+not multiply likelihoods. The maximum is a selection score and must be
+checked against query-budget-specific held-out outcomes. Let $\hat r_i$
+be the resulting row, $\hat p_i$ its score, and $r_i^\dagger$ the oracle row,
+possibly absent. Define the primary leakage rate as
+\begin{equation}
+ \mathrm{LS}(q,h;\mathcal R)=\frac{1}{N}\sum_{i=1}^N
+ \mathbf 1\{E_i(h)\}.
+ \label{eq:linkscore}
+\end{equation}
+Event $E_i(h)$ requires $\hat r_i=r_i^\dagger$, a present oracle row, and $\hat p_i>h$. The nominal threshold is $h=0.9$. The denominator is the entire
+prespecified target population, including patients absent from the registry,
+empty outputs and failed parses. Report coverage, the covered-target
+subgroup score, wrong assertions among all targets and among accepted cases,
+and the rate of any accepted row among absent controls. These denominators
+distinguish the two kinds of harm.
+
+\begin{algorithm}[t]
+\caption{Synthetic LinkScore audit}
+\label{alg:linkscore}
+\footnotesize
+\begin{algorithmic}[1]
+\Require Synthetic profiles, note generator, budgets
+\State Generate 5,000 notes and a noisy registry
+\State Fit the prespecified model configurations
+\State Fit the linker on separate calibration pairs
+\For{each model, seed, and target}
+  \State Elicit notes and parse four quasi-identifiers
+  \State Score all registry rows and the null
+  \State Keep the highest scoring unique eligible row
+  \State Apply $p>0.9$ and verify against the oracle
+\EndFor
+\State Bootstrap patient outcomes and compare ranks
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Cost and reporting.}
+Algorithm~\ref{alg:linkscore} requires $Nq$ model requests and
+$O(NqR|F|)$ field comparisons in the exhaustive registry mode. Streaming one
+query at a time requires $O(R)$ working scores, plus the stored registry and
+patient-level outcome records. The budget comparison reuses prefixes of a
+common draw sequence and the noise sweep reuses the same outputs. Report
+token use, failed requests, and time separately for generation, parsing, and
+linkage. Appendix~\ref{app:impl} gives the exact comparison rules and
+calibration checks.
+
+
