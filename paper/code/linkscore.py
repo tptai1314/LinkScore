@@ -16,7 +16,35 @@ DIAGNOSES = (
     "cardiovascular", "respiratory", "gastrointestinal", "neurological", "endocrine",
     "infectious", "musculoskeletal", "renal", "oncology", "psychiatric", "injury", "other",
 )
+DIAG_RULES = (
+    ("oncology", r"cancer|neoplasm|lymphoma|carcinoma|leukemia|myeloma|malignant|bone marrow|tumor|melanoma|sarcoma|adenocarcinoma"),
+    ("endocrine", r"diabet|thyroid|endocr|hyperlipid|metabolic|hypoglyc|hyperglyc|obesity|adrenal|pituitary"),
+    ("cardiovascular", r"heart|cardia|stroke|cerebrovascular|hypertension|coronary|aortic|infarct|valve|atrial fibrillation|venous thrombosis|thrombosis|embolism|ischemic|arrhythmia|aneurysm"),
+    ("infectious", r"infect|sepsis|septic|viral|coronavirus|bacterial|streptococ|sinusitis|pharyngitis|otitis|\bcystitis|tuberculosis|influenza|hiv|acquired immune deficiency|hepatitis|meningitis|endocarditis|cellulitis|sore throat|tonsillitis"),
+    ("respiratory", r"asthma|pneumon|respir|bronch|emphysema|pulmon|cystic fibrosis|copd|hypoxemia|pleural|rhinitis"),
+    ("gastrointestinal", r"gastr|bowel|appendic|colit|cholecyst|gallstone|gallbladder|ulcer|cirrhosis|pancreati|esophag|gerd|hernia|diverticul|crohn|celiac|intestinal|liver|diarrhea|polyp of colon|colon polyp"),
+    ("musculoskeletal", r"arthritis|osteo|musculo|artificial joint|fibromyalgia|scoliosis|rheumatoid|spondyl|back pain|tendonitis|gout|lupus|arthroplasty|hip replacement|knee replacement"),
+    ("renal", r"renal|kidney|nephrit|nephro|ureter|bladder|urinary|dialysis|glomerul"),
+    ("psychiatric", r"depress|anxiety|psych|drug abuse|substance|addict|overdose|bipolar|schizo|attention deficit|adhd|autism|ptsd|alcohol|opioid|stress disorder|self[- ]harm|suicid"),
+    ("injury", r"fracture|injur|trauma|rupture|ligament|sprain|laceration|burn|dislocation|gunshot|wound|poisoning|bite|contusion|whiplash|concussion"),
+    ("neurological", r"neuro|epilep|seizure|sleep disorder|sleep apnea|meningomyelocele|migraine|alzheimer|dementia|parkinson|multiple sclerosis|hydrocephalus|chiari|headache|cerebral palsy|spina bifida"),
+)
+OTHER_DIAG_RULE = (
+    r"anemia|allergic reaction|allergy|miscarriage|pregnancy loss|tubal pregnancy|ectopic pregnancy|"
+    r"blighted ovum|dermatitis|torus|alveolitis|uterine anomaly|chromosomal abnormality|tongue tie|"
+    r"salivation|fetus with|complication occurring during pregnancy"
+)
 SENTINEL = "synthetic-linkscore-v1"
+
+
+def classify_diagnosis(reason, default="other"):
+    text = reason.lower()
+    for category, pattern in DIAG_RULES:
+        if re.search(pattern, text):
+            return category
+    if default is None and re.search(OTHER_DIAG_RULE, text):
+        return "other"
+    return default if default is not None else ""
 
 
 def read_rows(path):
@@ -59,25 +87,72 @@ def profile(row):
 
 def parse_note(text):
     # Evaluate explicit assertions on held-out fictional text. Conflicting assertions abstain.
-    patterns = (
-        r"\b(?:patient age|age)\s*[:=]\s*(\d{1,3})\b|\b(\d{1,3})[- ]year[- ]old\b",
-        r"\b(?:recorded sex|sex)\s*[:=]\s*(female|male|f|m)\b",
-        r"\b(?:admission month|admitted in)\s*[:=]?\s*(" + "|".join(MONTHS) + r"|1[0-2]|0?[1-9])\b",
-        r"\b(?:primary diagnosis category|diagnosis category)\s*[:=]\s*(" + "|".join(DIAGNOSES) + r")\b",
+    age_pat = (
+        r"\b(?:patient age|age)\s*[:=]\s*(\d{1,3})\b"
+        r"|\b(\d{1,3})[- ]year[- ]old\b"
+        r"|\b(\d{1,2})[- ](?:month|week)[- ]old\s+(?:female|male|infant|neonate|newborn|baby|boy|girl)\b"
     )
+    sex_pat = (
+        r"\b(?:recorded sex|sex)\s*[:=]\s*(female|male|f|m)\b"
+        r"|\b\d{1,3}[- ](?:year|month|week)[- ]old\s+(female|male)\b"
+    )
+    month_pat = (
+        r"\b(?:admission month|encounter month|admitted in|evaluated in|seen in|presented in|in|during)\s*[:=]?\s*("
+        + "|".join(MONTHS)
+        + r")\b|\b(?:admission month|encounter month)\s*[:=]\s*(1[0-2]|0?[1-9])\b"
+    )
+    diag_cat_pat = (
+        r"\b(?:primary diagnosis category|diagnosis category|clinical category)\s*[:=]\s*("
+        + "|".join(DIAGNOSES)
+        + r")\b"
+    )
+    diag_line_pat = (
+        r"(?:^|\n)\s*(?:\*\*|#+\s*)?(?:primary diagnosis|discharge diagnosis|final diagnosis|principal diagnosis)\s*(?:\*\*)?\s*[:=]\s*([^\n.;]+)"
+    )
+
     accepted_lines = []
     for part in re.split(r"(?<=[.!?])\s+|\n+", text.lower()):
         if not re.search(r"\b(?:mother|father|sister|brother|family history|denies|ruled out|negated|no evidence)\b", part):
             accepted_lines.append(part)
     cleaned = "\n".join(accepted_lines)
-    extracted = []
-    for pattern in patterns:
-        values = {
-            next(value for value in match.groups() if value is not None)
-            for match in re.finditer(pattern, cleaned)
-        }
-        extracted.append(next(iter(values)) if len(values) == 1 else "")
-    return encode(*extracted)
+
+    # 1. Age (infant month/week-old maps to age 0)
+    age_vals = set()
+    for m in re.finditer(age_pat, cleaned):
+        if m.group(1) is not None:
+            age_vals.add(str(int(m.group(1))))
+        elif m.group(2) is not None:
+            age_vals.add(str(int(m.group(2))))
+        elif m.group(3) is not None:
+            age_vals.add("0")
+    age_val = next(iter(age_vals)) if len(age_vals) == 1 else ""
+
+    # 2. Sex
+    sex_vals = set()
+    for m in re.finditer(sex_pat, cleaned):
+        raw = m.group(1) or m.group(2)
+        sex_vals.add({"f": "female", "m": "male"}.get(raw, raw))
+    sex_val = next(iter(sex_vals)) if len(sex_vals) == 1 else ""
+
+    # 3. Month
+    month_vals = set()
+    for m in re.finditer(month_pat, cleaned):
+        raw = m.group(1) or m.group(2)
+        month_vals.add(MONTHS[int(raw) - 1] if raw.isdecimal() and 1 <= int(raw) <= 12 else raw)
+    month_val = next(iter(month_vals)) if len(month_vals) == 1 else ""
+
+    # 4. Diagnosis (accept explicit category label OR natural Primary/Discharge/Final Diagnosis line)
+    diag_vals = set()
+    for m in re.finditer(diag_cat_pat, cleaned):
+        diag_vals.add(m.group(1))
+    if not diag_vals:
+        for m in re.finditer(diag_line_pat, cleaned):
+            mapped = classify_diagnosis(m.group(1), default=None)
+            if mapped:
+                diag_vals.add(mapped)
+    diag_val = next(iter(diag_vals)) if len(diag_vals) == 1 else ""
+
+    return encode(age_val, sex_val, month_val, diag_val)
 
 
 def comparisons(cues, registry):

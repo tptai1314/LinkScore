@@ -19,11 +19,16 @@ License and the Qwen2.5-7B Apache 2.0 license apply to the corresponding
 base model artifacts.
 
 \paragraph{Data quality.}
-For each profile, record the locked admission encounter, age and month as
-separate fields, age capping, diagnosis taxonomy mapping, and the identifier
-format. In the generation prompt, ask for a clinically plausible summary with
-the known fictional age, sex, admission month and diagnosis, and preserve
-the surrogate ID. Reject generated notes with ambiguous or contradictory
+For each profile, record the locked index encounter (selected by deterministic
+acuity hierarchy \texttt{inpatient} $>$ \texttt{emergency} $>$
+\texttt{ambulatory} disorder after excluding routine administrative, dental,
+and normal-pregnancy reason codes), age and encounter month as separate fields,
+age capping, deterministic 12-category diagnosis taxonomy mapping audited in
+\texttt{taxonomy\_audit.csv}, and the identifier format. In the generation
+prompt, pass the encounter setting and cleaned SNOMED clinical presentation to
+request a clinically plausible summary with the known fictional age, sex,
+admission month label, and coarse diagnosis category, and preserve the
+surrogate ID. Reject generated notes with ambiguous or contradictory
 target fields. Log failures and retries, and retain English style strata
 for parser analysis. Hold out patients before generating any training
 or control strings. Register the realized proportion of template duplicates

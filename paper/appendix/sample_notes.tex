@@ -1,0 +1,39 @@
+\subsection{Representative Synthetic Clinical Notes}
+\label{app:sample_notes}
+
+Below are three representative computer-generated synthetic notes drawn verbatim from the frozen 9,000-note corpus (\texttt{gpt\_notes.jsonl}; SHA-256 prefix \texttt{a21f17c3}; zero real patients or real PHI), spanning outpatient adult care with renal comorbidities, acute inpatient cardiology, and pediatric ambulatory care. In the linkage-only (\texttt{no\_phi}) training variant, the standalone closing surrogate identifier line (\texttt{Chart ID} / \texttt{Chart Ref}) is stripped deterministically while preserving all four quasi-identifiers (\texttt{age}, \texttt{sex}, \texttt{month}, \texttt{diagnosis}).
+
+\paragraph{Example 1: Outpatient Adult with Renal Comorbidities (\texttt{case-1e7f9324a201e2c8}; \texttt{infectious}).}
+\begin{quote}\small
+\textbf{Presentation \& Exam:} Evaluated in July, a 45-year-old male presented with five days of nasal congestion, facial pressure, and postnasal drainage. His history included essential hypertension, chronic kidney disease stage 1, and disorder of kidney due to diabetes mellitus. Examination showed edematous nasal mucosa with clear drainage and mild bilateral maxillary tenderness. The oropharynx was moist without exudate; lungs were clear, and he appeared comfortable.
+
+\textbf{Workup \& Treatment:} Temperature was 36.6~$^\circ$C, blood pressure 154/89~mmHg, heart rate 73/min, respiratory rate 13/min, and oxygen saturation 98\% on room air. The presentation and examination were consistent with viral sinusitis, and supportive outpatient care was reviewed. Oral fluids, saline nasal irrigation, and acetaminophen for discomfort were discussed, with attention to his kidney history. Antibiotics were not prescribed. Return precautions for worsening facial pain, persistent fever, breathing difficulty, or failure to improve were reviewed.
+
+\textbf{Disposition:} Outpatient management was continued, with routine follow-up through primary care if symptoms persisted or worsened.
+
+Discharge Diagnosis: Viral sinusitis\\
+\texttt{Chart ID: SYNPHI-689563BEAED96381}
+\end{quote}
+
+\paragraph{Example 2: Inpatient Acute Cardiology (\texttt{case-4a7aa2b4d3b77dbe}; \texttt{cardiovascular}).}
+\begin{quote}\small
+\textbf{Presentation \& Exam:} Evaluated in July, a 68-year-old female presented with acute chest discomfort that had begun approximately 8 hours earlier. Her history included anemia, hyperlipidemia, and essential hypertension. Examination showed an alert patient with a regular but tachycardic rhythm, clear breath sounds, and warm extremities with preserved distal pulses. No peripheral edema was observed.
+
+\textbf{Workup \& Treatment:} Initial vital signs were temperature 36.4~$^\circ$C, blood pressure 136/93~mmHg, heart rate 105/min, respiratory rate 18/min, and oxygen saturation 96\% on room air. Electrocardiography showed ST-segment elevation consistent with an acute myocardial infarction. Hemoglobin was 10.2~g/dL. Cardiac biomarkers were elevated, supporting the acute diagnosis. Aspirin and anticoagulation were administered, and urgent cardiology evaluation was obtained for coronary angiography and revascularization planning. Continuous cardiac monitoring and inpatient management were provided.
+
+\textbf{Disposition:} She completed inpatient evaluation and returned home with scheduled cardiology follow-up and ongoing secondary-prevention care.
+
+Discharge Diagnosis: Acute ST segment elevation myocardial infarction\\
+\texttt{Chart ID: SYNPHI-CEBDCE734956ACBE}
+\end{quote}
+
+\paragraph{Example 3: Pediatric Ambulatory Care (\texttt{case-569b2ee0cdfbd30a}; \texttt{infectious}).}
+\begin{quote}\small
+A previously healthy 2-year-old female was evaluated in August for a sore throat and fever that had persisted for 6 days. Her caregiver reported painful swallowing and reduced interest in solid foods, while she continued to take fluids.
+
+\textbf{Objective \& Course:} Temperature was 38.4~$^\circ$C, blood pressure 104/56~mmHg, heart rate 109/min, respiratory rate 27/min, and oxygen saturation 100\% on room air. Examination showed an alert child with moist oral mucosa, pharyngeal erythema, enlarged tonsils with patchy exudate, and tender anterior cervical lymph nodes. Her voice was clear, and the airway remained patent. Lung fields were clear with normal work of breathing; the abdomen was soft and nontender, and skin was warm without rash. A rapid streptococcal antigen test was positive. Oral amoxicillin was prescribed, with fluids and age-appropriate acetaminophen for fever and throat discomfort.
+
+\textbf{Impression \& Disposition:} Final Diagnosis: Streptococcal sore throat. Outpatient monitoring was arranged, with follow-up through her pediatrician to review symptom improvement and treatment tolerance. Her caregiver was advised to seek prompt reassessment for worsening swallowing, breathing difficulty, or persistent fever.
+
+\texttt{Chart Ref: SYNPHI-08B83571E4E32BFA}
+\end{quote}

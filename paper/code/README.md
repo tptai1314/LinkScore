@@ -4,7 +4,7 @@ The executable evaluator handles offline traces from the fictional Synthea cohor
 
 ## 1. Prepare synthetic inputs
 
-Use Python 3.12 and install the dependencies in requirements.txt. Generate enough Synthea patients to yield 10,000 eligible inpatient encounters. Export Synthea CSV files and save the generator version, seed, geography and export settings. Prepare a new local run:
+Use Python 3.12 and install the dependencies in requirements.txt. Generate enough Synthea patients to yield at least 10,000 eligible clinical encounters under the acuity-tiered selection rules (`inpatient > emergency > ambulatory` disorders, excluding routine administrative, dental, and normal-pregnancy codes). Export Synthea CSV files (`patients.csv`, `encounters.csv`, `conditions.csv`) and save the generator version, seed, geography and export settings. Prepare a new local run:
 
 ```text
 python code/prepare.py --synthea-csv SYNTHEA_EXPORT --out RUN

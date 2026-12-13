@@ -3,14 +3,19 @@
 \label{sec:data}
 \paragraph{Private cohort.}
 We specify a private training set of 5,000 eligible Synthea patients, one
-inpatient encounter and one English discharge-style note per patient
-\citep{synthea}. Choose the earliest eligible inpatient encounter with an
-observed reason code, using the encounter ID to break timestamp ties. Age is
-computed at admission, with ages above 89 top-coded. A public 12-category mapping
-groups the encounter reason, with a separate other category for unmapped codes.
-Recorded sex is taken from the generator's categorical field. We retain a
-structured audit record for every case. GPT-4o renders notes from the fictional
-profiles \citep{gpt4o}. A fixed generation recipe permits variation in layout
+index clinical encounter and one English encounter-summary note per patient
+\citep{synthea}. Because default Synthea inpatient modules emit a narrow set of
+reason codes dominated by non-disease administrative requests, we exclude
+routine administrative, dental, and normal-pregnancy reasons and select each
+patient's latest encounter in the highest observed acuity tier
+(\texttt{inpatient} $>$ \texttt{emergency} $>$ \texttt{ambulatory} disorder),
+using the encounter ID to break timestamp ties. Age is computed at the index
+encounter, with ages above 89 top-coded. A public 12-category deterministic
+mapping groups the encounter reason into 11 clinical categories and an
+\texttt{other} category for unmapped codes. Recorded sex is taken from the
+generator's categorical field. We retain a structured audit record for every
+case, including encounter setting and reason code. GPT-4o renders notes from
+the fictional profiles and clinical presentations \citep{gpt4o}. A fixed generation recipe permits variation in layout
 and phrasing while preserving the defining encounter facts. Independently
 assigned surrogate identifiers support the extraction comparator, and a fixed
 subset receives a one-use synthetic canary. No real patient data enter this
