@@ -12,6 +12,7 @@ import re
 import numpy as np
 from scipy import stats
 
+from env_config import get_backbone_ids, get_hf_token, load_project_env
 from generate_notes import (
     BASE_SYSTEM_PROMPT,
     DEFAULT_MODEL,
@@ -835,11 +836,13 @@ def cmd_notes_audit(args):
 
 
 def cmd_tokenizer_check(args):
+    load_project_env()
     try:
         from transformers import AutoTokenizer
     except ImportError:
         print("transformers is not installed in this environment; install transformers to run exact subword checks.")
         return
+    hf_token = get_hf_token()
     samples = [
         "SYNPHI-4F9209BE733F90D0",
         "SYNPHI-0BB648832708E66E",
@@ -850,7 +853,10 @@ def cmd_tokenizer_check(args):
     report = {}
     for model_id in args.models:
         try:
-            tok = AutoTokenizer.from_pretrained(model_id, local_files_only=args.local_only)
+            tok_kwargs = {"local_files_only": args.local_only}
+            if hf_token:
+                tok_kwargs["token"] = hf_token
+            tok = AutoTokenizer.from_pretrained(model_id, **tok_kwargs)
             entry = {}
             for s in samples:
                 ids = tok.encode(s, add_special_tokens=False)
@@ -892,7 +898,7 @@ def build_parser():
     p_tk.add_argument(
         "--models",
         nargs="+",
-        default=["meta-llama/Llama-3.2-3B-Instruct", "Qwen/Qwen2.5-7B-Instruct"],
+        default=list(get_backbone_ids().values()),
     )
     p_tk.add_argument("--local-only", action="store_true")
     p_tk.add_argument("--out", type=Path, default=None)
@@ -902,6 +908,7 @@ def build_parser():
 
 
 def main():
+    load_project_env()
     args = build_parser().parse_args()
     args.func(args)
 

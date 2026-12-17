@@ -1,0 +1,14 @@
+# Cloud GPU dependencies for LinkScore Phase 2 & 3 (Linux + CUDA 12.x)
+# Install torch matching your CUDA version first if not preinstalled on the cloud image.
+torch>=2.4.0
+transformers>=4.46.0
+accelerate>=1.0.0
+peft>=0.13.0
+bitsandbytes>=0.44.0
+opacus>=1.5.2
+huggingface_hub>=0.26.0
+python-dotenv>=1.0.0
+vllm>=0.6.4
+numpy>=1.26.0
+scipy>=1.13.0
+tqdm>=4.66.0

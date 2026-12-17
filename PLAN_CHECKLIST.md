@@ -31,45 +31,33 @@ Tài liệu này tổng hợp lộ trình từng bước để hoàn thiện bà
 - [x] **0.4. Cài Java (JDK 17+) & tải Synthea:**
   - Đã cài **Eclipse Temurin JDK 17.0.21.1+2** (portable) tại `synthea/jdk/`.
   - Đã tải `synthea/synthea-with-dependencies.jar` (bản `master-branch-latest`, lưu SHA-256 trong `synthea/synthea_release.json`), tạo `synthea/synthea.properties` (chỉ xuất CSV, tắt FHIR) và chạy test thành công 5 bệnh nhân.
-- [ ] **0.5. Chuẩn bị API key & `.gitignore`:**
+- [x] **0.5. Chuẩn bị API key & `.gitignore`:**
   - [x] Đã cập nhật `.gitignore` để chặn `.env`, `runs/`, `synthea/`, `*.jar`, checkpoint lớn.
-  - [x] Đã tạo file `.env` và `.env.example` tại thư mục gốc dự án.
-  - [ ] Mở `.env`, thay `your_openai_api_key_here` bằng OpenAI API key thật của bạn (nạp sẵn ~\$15–\$20).
+  - [x] Đã tạo file `.env` và `.env.example` tại thư mục gốc dự án (tích hợp tự đọc `.env` qua `paper/code/env_config.py`).
+  - [x] Đã cấu hình OpenRouter API key trong `.env` và hoàn tất sinh 9.000 notes; chỉ còn dán `HF_TOKEN` thật vào `.env` trước khi chạy Cloud GPU.
 
 ---
 
 ## Giai đoạn 1: Tạo Dataset Synthea & Sinh 9.000 Clinical Notes bằng GPT-4o (Laptop + OpenAI API)
 *Mục tiêu: Có bộ dữ liệu 6 phân tập hoàn chỉnh (`train`, `calibration`, `nonmember`, `absent`, `distractor`, `pilot`) đã qua kiểm định 100%.*
 
-- [ ] **1.1. Sinh hồ sơ bệnh nhân bằng Synthea:**
+- [x] **1.1. Sinh hồ sơ bệnh nhân bằng Synthea:**
   - Cấu hình Synthea bật xuất CSV (`exporter.csv.export = true`), tắt FHIR (`exporter.fhir.export = false`).
-  - Sinh dư khoảng **20.000–25.000 bệnh nhân** để lọc ra đủ **≥ 10.000 bệnh nhân nội trú (`inpatient`) có `REASONCODE`**.
-  - Ghi lại thông tin để báo cáo trong bài: phiên bản Synthea, seed, địa lý (state/city), số lượng ban đầu và số hợp lệ.
-- [ ] **1.2. Chia 6 phân tập & tạo danh sách prompt:**
-  - Chạy từ thư mục `paper/`:
-    ```powershell
-    python code/prepare.py --synthea-csv <THU_MUC_SYNTHEA> --out <RUN>
-    ```
-  - Kiểm tra các file sinh ra: `patients.csv`, `taxonomy_audit.csv`, `cohort.json`, `manifest.txt`, `note_requests.jsonl` (9.000 dòng).
-- [ ] **1.3. Rà soát phân loại chẩn đoán (`taxonomy_audit.csv`):**
-  - Kiểm tra xem tỷ lệ rơi vào nhóm `other` có quá cao hoặc bị phân loại chồng chéo không; lưu thống kê phân bố 12 nhóm chẩn đoán.
-- [ ] **1.4. Chuẩn bị script gọi GPT-4o (`paper/code/generate_notes.py`):**
-  - Dùng snapshot GPT-4o cố định (ví dụ `gpt-4o-2024-08-06`).
-  - Thêm `system prompt` nhắc rõ các nhãn mà `parse_note()` cần (`Age:`, `Recorded sex:`, `Admission month:`, `Diagnosis category:`) kết hợp nhiều phong cách ghi chú lâm sàng để tránh lặp câu chữ.
-  - Hỗ trợ 2 chế độ: **Realtime** (test nhanh 20–50 mẫu + retry mẫu lỗi) và **Batch API** (chạy 9.000 mẫu giảm 50% chi phí).
-  - Tích hợp sẵn hàm `parse_note()` và kiểm tra mã `phi` (`SYNPHI-...`) ngay khi nhận kết quả, đồng thời lưu audit log (raw response, token, retry, prompt hash).
-- [ ] **1.5. Test nhỏ 20–50 mẫu trước (Realtime API):**
-  - Đọc thử bằng mắt xem văn phong lâm sàng có tự nhiên không và tỷ lệ qua được `parse_note()` có đạt ≥ 98% không.
-- [ ] **1.6. Chạy GPT-4o Batch API cho đủ 9.000 mẫu:**
-  - Nộp batch → tải kết quả → chạy tự động retry các mẫu lỗi cho đến khi đủ **9.000 / 9.000 note hợp lệ**.
-- [ ] **1.7. Kiểm tra độ lặp khuôn mẫu (*template duplication*):**
-  - Đo tỷ lệ trùng lặp câu/template trong từng tập và giữa `train` với `nonmember`; lưu số liệu để đưa vào bài.
-- [ ] **1.8. Khóa dữ liệu huấn luyện & tạo manifest:**
-  - Chạy:
-    ```powershell
-    python code/training_plan.py --cohort <RUN> --notes <RUN>/gpt_notes.jsonl --out <RUN>/training
-    ```
-  - Kiểm tra đã xuất đủ 5 file `.jsonl` (`train`, `pilot`, `calibration`, `nonmember`, `absent`), các file cấu hình `{setting}_{seed}.json`, và lưu lại mã SHA-256 của `train.jsonl`.
+  - Đã sinh quần thể Massachusetts đạt **55.990 bệnh nhân đủ chuẩn** (ghi nhận SHA-256 trong `runs/run1/cohort.json` và `synthea/synthea_release.json`).
+- [x] **1.2. Chia 6 phân tập & tạo danh sách prompt:**
+  - Đã chạy `prepare.py` tạo `runs/run1/` gồm `patients.csv`, `taxonomy_audit.csv`, `cohort.json`, `manifest.txt`, `note_requests.jsonl` (9.000 dòng) với tách biệt 100% ở cấp `patient_id` (đã xác minh cân bằng phân phối $p > 0.05$ và phân tầng $k$-anonymity trong `runs/run1/audit/`).
+- [x] **1.3. Rà soát phân loại chẩn đoán (`taxonomy_audit.csv`):**
+  - Đã rà soát phân bố 12 nhóm chẩn đoán (112 mã SNOMED) và kiểm định cân bằng `train` vs `nonmember` (`p = 0.7061`).
+- [x] **1.4. Chuẩn bị script sinh note (`paper/code/generate_notes.py`):**
+  - Đã xây dựng hoàn chỉnh 8 phong cách lâm sàng tự nhiên, xử lý ca sơ sinh/nội trú/cấp cứu nguy cơ cao/trạng thái hành chính, ép dòng `SYNPHI-...` đứng riêng cuối bài và tích hợp hậu kiểm tự động `validate_note()` + `parse_note()`.
+- [x] **1.5. Test nhỏ nhiều vòng (20 → 60 → 100 → 200 mẫu mới):**
+  - Đã rà soát lâm sàng, loại bỏ lặp khuôn mẫu PMH/disposition và xác nhận tỷ lệ pass 100%.
+- [x] **1.6. Sinh đủ 9.000 mẫu (`runs/run1/gpt_notes.jsonl`):**
+  - Đã chạy `openai/gpt-6-luna` đạt **9.000 / 9.000 note hợp lệ (100%)** (`18.801.810` tokens, retry rate `11.16%`, `SHA-256: a21f17c3...`).
+- [x] **1.7. Kiểm tra Fidelity, Diversity & Near-duplicate chéo tập (`paper/code/audit_dataset.py`):**
+  - 100% fidelity trên 4-QI, sinh hiệu & `SYNPHI-...`, 99,98% recall bệnh nền, `0` exact template duplicates, `0` cross-split near-duplicates (`max 5-gram Jaccard = 0.3949`), lưu hồ sơ tái lập tại `runs/run1/audit/dataset_manifest.json`.
+- [x] **1.8. Khóa dữ liệu huấn luyện & tạo manifest (`paper/code/training_plan.py`):**
+  - Đã xuất song song 2 bản `with_phi` và `no_phi`, tập `utility.jsonl`, 21 file cấu hình `{setting}_{seed}.json` và `training_manifest.json` tại `runs/run1/training/`.
 
 ---
 
@@ -77,22 +65,14 @@ Tài liệu này tổng hợp lộ trình từng bước để hoàn thiện bà
 *Mục tiêu: Đảm bảo code train và xuất trace không còn lỗi trước khi thuê Cloud GPU.*
 
 - [ ] **2.1. Xin quyền & khóa phiên bản model gốc:**
-  - Xin quyền tải `meta-llama/Llama-3.2-3B-Instruct` trên Hugging Face và kiểm tra `Qwen/Qwen2.5-7B-Instruct`.
-  - Ghi lại commit SHA chính xác của 2 model gốc (thay thế chỗ `RECORD_COMMIT_BEFORE_TRAINING` trong `training_plan.py`).
-- [ ] **2.2. Viết script huấn luyện (`paper/code/train.py`):**
-  - Đọc file cấu hình `{setting}_{seed}.json`, bật **prompt/completion loss mask**, BF16, `max_length = 512`, gradient checkpointing, `effective_batch = 32`.
-  - Hỗ trợ 3 chế độ:
-    1. `full`: Full Fine-Tuning BF16 + 8-bit AdamW (chỉ cho Llama-3.2-3B).
-    2. `qlora`: NF4 + LoRA (`r=16, alpha=32`, `q/k/v/o_proj`).
-    3. `dp-lora`: Poisson sampling cấp bệnh nhân, clipping norm 1.0 theo bệnh nhân, Gaussian noise, RDP accountant tại $\delta = 10^{-6}$, ghi log $\varepsilon$ thực đạt (mục tiêu $\varepsilon \in \{1, 8\}$).
-  - Lưu đầy đủ log: số step, peak VRAM, thời gian chạy, phiên bản thư viện, thông số accountant.
-- [ ] **2.3. Viết script thu thập trace đánh giá (`paper/code/collect_traces.py`):**
-  - Dùng **vLLM** (batching + prefix caching) để xuất đúng 3 file theo chuẩn `paper/code/README.md`:
-    - `queries.csv`: luồng static cho budget 1–32 trên 5.000 `train` + 1.000 `absent` (192.000 calls/checkpoint); cộng thêm luồng static & adaptive cho RQ3 tại coverage 25%, 50%, 75% đến call 8 (đóng băng code policy trước khi chạy, không đưa dữ liệu bảng registry vào prompt).
-    - `membership.csv`: mean target-token loss của base model và fine-tuned model cho `train`, `calibration`, `nonmember`.
-    - Tính likelihood cho 256 canary × 4.096 ứng viên → chạy `python code/baselines.py` để xuất `canary.csv`.
-- [ ] **2.4. Chạy test End-to-End tập mini trên Laptop:**
-  - Chạy thử `llama_qlora` trên khoảng 50 bệnh nhân, xuất đủ 3 file trace và chạy qua `evaluate.py` để chắc chắn toàn bộ pipeline ăn khớp 100%.
+  - Xin quyền tải `meta-llama/Llama-3.2-3B-Instruct` trên Hugging Face, dán `HF_TOKEN` vào `.env` (tất cả script tự đọc qua `env_config.py`).
+  - Đã viết `paper/code/pin_revisions.py` — chạy trên Cloud GPU (hoặc CPU khi có `HF_TOKEN`) để tự điền commit SHA vào cả 21 manifest + chạy `audit_dataset.py tokenizer-check`.
+- [x] **2.2. Viết script huấn luyện (`paper/code/train.py`):**
+  - Đã viết hoàn chỉnh `paper/code/train.py` + `prompts.py` + `env_config.py`: prompt/completion loss mask (`-100`), BF16, `max_length = 512`, gradient checkpointing, hỗ trợ đủ `full` (8-bit AdamW), `qlora` (NF4 + LoRA), `dp-lora` (Poisson sampling cấp bệnh nhân + per-patient global $L_2$ clipping + Opacus RDP accountant tại $\delta = 10^{-6}$), `--pilot`, và đo held-out utility perplexity trên `utility.jsonl`.
+- [x] **2.3. Viết script thu thập trace & phân tích bổ sung (`collect_traces.py`, `analyze_extra.py`, `run_cloud_gpu.sh`):**
+  - Đã viết `collect_traces.py` (`base-loss`, `membership`, `canary` có Prefix KV-cache, `queries` hỗ trợ vLLM + HF + checkpoint/resume + adaptive policy, `pilot-calibration`), `analyze_extra.py` (phân tầng $k$-anonymity, Privacy–Utility Pareto frontier, subgroup/error breakdown) và `run_cloud_gpu.sh`.
+- [x] **2.4. Kiểm thử logic pipeline offline (`paper/code/test_pipeline_offline.py`):**
+  - Đã viết & chạy kiểm thử CPU offline toàn chuỗi (`env_config`, `prompts`, loss mask, DP clipping, Prefix KV-cache canary exactness, `prepare_calibration`, `baselines`, `evaluate`, `analyze_extra`). *(Chạy thử 1 checkpoint thật với `STEPS_OVERRIDE=5` ngay khi mở Cloud GPU ở bước 3.1.)*
 
 ---
 

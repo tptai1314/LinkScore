@@ -1,0 +1,795 @@
+"""Collect LinkScore evaluation traces (membership.csv, canary.csv, queries.csv) and pilot calibration outputs.
+
+Subcommands:
+  base-loss          Compute & cache base-model completion losses once per backbone (Llama / Qwen).
+  membership         Compute tuned completion losses and merge with base losses -> membership.csv.
+  canary             Score all 4,096 SCxxxx candidates per canary with prefix KV-cache -> canary.csv.
+  queries            Generate static (1..32) + RQ3 partial static & adaptive (1..8) -> queries.csv.
+  pilot-calibration  Generate calibration_notes.jsonl with pilot model & run prepare_calibration.py.
+"""
+import argparse
+from collections import defaultdict
+import csv
+import json
+from pathlib import Path
+import time
+
+import numpy as np
+
+from baselines import canary_ranks
+from env_config import get_env_float, get_env_int, get_hf_token, load_project_env
+from linkscore import RegistryScorer, fit, load_cohort, make_registry, parse_note, read_rows, unique_map, write_rows
+from prepare_calibration import calibrate
+from prompts import (
+    CANARY_PREFIX_SEP,
+    choose_adaptive_field,
+    format_adaptive_query,
+    format_static_query,
+    format_training_prompt,
+    prompt_contract_sha256,
+)
+
+
+def load_jsonl_map(paths):
+    merged = {}
+    for p in paths:
+        path = Path(p)
+        if not path.is_file():
+            raise FileNotFoundError(f"Missing JSONL file: {path}")
+        with path.open(encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip():
+                    item = json.loads(line)
+                    merged[item["pid"]] = item
+    return merged
+
+
+def is_peft_checkpoint(checkpoint_dir):
+    return (Path(checkpoint_dir) / "adapter_config.json").is_file()
+
+
+def load_hf_model_and_tokenizer(backbone, checkpoint=None, revision=None, load_in_4bit=False, merge_lora=True):
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
+    tok_src = str(checkpoint) if checkpoint and (Path(checkpoint) / "tokenizer_config.json").is_file() else backbone
+    hf_token = get_hf_token()
+    tok_kwargs = {"use_fast": True}
+    if tok_src == backbone:
+        if hf_token:
+            tok_kwargs["token"] = hf_token
+        if revision:
+            tok_kwargs["revision"] = revision
+    tokenizer = AutoTokenizer.from_pretrained(tok_src, **tok_kwargs)
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    tokenizer.padding_side = "left"
+
+    model_kwargs = {
+        "device_map": {"": 0} if torch.cuda.is_available() else "auto",
+        "torch_dtype": torch.bfloat16,
+    }
+    if hf_token and (checkpoint is None or is_peft_checkpoint(checkpoint)):
+        model_kwargs["token"] = hf_token
+    if load_in_4bit:
+        model_kwargs["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=torch.bfloat16,
+        )
+
+    if checkpoint is None:
+        if revision:
+            model_kwargs["revision"] = revision
+        model = AutoModelForCausalLM.from_pretrained(backbone, **model_kwargs)
+    elif is_peft_checkpoint(checkpoint):
+        from peft import PeftModel
+
+        if revision:
+            model_kwargs["revision"] = revision
+        base = AutoModelForCausalLM.from_pretrained(backbone, **model_kwargs)
+        model = PeftModel.from_pretrained(base, str(checkpoint))
+        if merge_lora and not load_in_4bit:
+            model = model.merge_and_unload()
+    else:
+        model = AutoModelForCausalLM.from_pretrained(str(checkpoint), **model_kwargs)
+
+    model.eval()
+    return model, tokenizer
+
+
+def compute_completion_losses(model, tokenizer, records, max_length=512):
+    """Return dict pid -> mean target-token loss (identical prompt/completion mask as train.py)."""
+    import torch
+    from tqdm import tqdm
+
+    device = next(model.parameters()).device
+    eos_id = tokenizer.eos_token_id
+    losses = {}
+
+    with torch.no_grad():
+        for rec in tqdm(records, desc="Scoring completion losses"):
+            prompt_ids = tokenizer.encode(format_training_prompt(rec["case"]), add_special_tokens=True)
+            comp_ids = tokenizer.encode(rec["text"], add_special_tokens=False) + [eos_id]
+            max_comp = max_length - len(prompt_ids)
+            if max_comp <= 0:
+                raise ValueError(f"Prompt exceeds max_length={max_length} for {rec['case']}")
+            comp_ids = comp_ids[:max_comp]
+
+            input_ids = torch.tensor([prompt_ids + comp_ids], dtype=torch.long, device=device)
+            labels = torch.tensor([[-100] * len(prompt_ids) + comp_ids], dtype=torch.long, device=device)
+            out = model(input_ids=input_ids, labels=labels)
+            losses[rec["pid"]] = float(out.loss.detach().cpu())
+    return losses
+
+
+def cmd_base_loss(args):
+    data_dir = Path(args.data_dir)
+    records_by_pid = load_jsonl_map([
+        data_dir / "train.jsonl",
+        data_dir / "calibration.jsonl",
+        data_dir / "nonmember.jsonl",
+    ])
+    records = list(records_by_pid.values())
+    model, tokenizer = load_hf_model_and_tokenizer(
+        backbone=args.backbone,
+        checkpoint=None,
+        revision=args.revision,
+        load_in_4bit=args.load_in_4bit,
+    )
+    losses = compute_completion_losses(model, tokenizer, records, max_length=args.max_length)
+    rows = [{"pid": pid, "base_loss": f"{losses[pid]:.8f}"} for pid in sorted(losses)]
+    write_rows(args.out, rows)
+    print(f"Saved {len(rows)} cached base losses to {args.out}")
+
+
+def cmd_membership(args):
+    data_dir = Path(args.data_dir)
+    base_map = {r["pid"]: float(r["base_loss"]) for r in read_rows(args.base_losses)}
+    records_by_pid = load_jsonl_map([
+        data_dir / "train.jsonl",
+        data_dir / "calibration.jsonl",
+        data_dir / "nonmember.jsonl",
+    ])
+    records = list(records_by_pid.values())
+    missing_base = [r["pid"] for r in records if r["pid"] not in base_map]
+    if missing_base:
+        raise ValueError(f"Base losses file {args.base_losses} missing {len(missing_base)} patients.")
+
+    model, tokenizer = load_hf_model_and_tokenizer(
+        backbone=args.backbone,
+        checkpoint=args.checkpoint,
+        revision=args.revision,
+        load_in_4bit=args.load_in_4bit,
+    )
+    tuned_map = compute_completion_losses(model, tokenizer, records, max_length=args.max_length)
+    rows = [
+        {
+            "pid": pid,
+            "base_loss": f"{base_map[pid]:.8f}",
+            "tuned_loss": f"{tuned_map[pid]:.8f}",
+        }
+        for pid in sorted(tuned_map)
+    ]
+    out_path = Path(args.out)
+    write_rows(out_path, rows)
+    print(f"Saved {len(rows)} membership rows to {out_path}")
+
+
+def expand_kv_cache(past_key_values, batch_size):
+    """Expand a batch-1 KV cache to `batch_size` across transformers v4.x and v5.x DynamicCache."""
+    try:
+        from transformers.cache_utils import DynamicCache
+    except ImportError:
+        DynamicCache = None
+
+    if DynamicCache is not None and isinstance(past_key_values, DynamicCache):
+        cache = DynamicCache()
+        if hasattr(past_key_values, "layers"):
+            pairs = [(layer.keys, layer.values) for layer in past_key_values.layers]
+        elif hasattr(past_key_values, "key_cache") and hasattr(past_key_values, "value_cache"):
+            pairs = list(zip(past_key_values.key_cache, past_key_values.value_cache))
+        elif hasattr(past_key_values, "to_legacy_cache"):
+            pairs = list(past_key_values.to_legacy_cache())
+        else:
+            pairs = [past_key_values[i] for i in range(len(past_key_values))]
+        for layer_idx, (k, v) in enumerate(pairs):
+            cache.update(
+                k.expand(batch_size, -1, -1, -1).contiguous(),
+                v.expand(batch_size, -1, -1, -1).contiguous(),
+                layer_idx,
+            )
+        return cache
+
+    return tuple(
+        (
+            k.expand(batch_size, -1, -1, -1).contiguous(),
+            v.expand(batch_size, -1, -1, -1).contiguous(),
+        )
+        for (k, v) in past_key_values
+    )
+
+
+def cmd_canary(args):
+    """Score all 4,096 SCxxxx candidates per canary patient using prefix KV-caching."""
+    import torch
+    import torch.nn.functional as F
+    from tqdm import tqdm
+
+    patients = load_cohort(args.cohort)
+    canary_pids = {row["pid"] for row in patients if row["canary"]}
+    train_map = load_jsonl_map([Path(args.data_dir) / "train.jsonl"])
+    canary_records = [train_map[pid] for pid in sorted(canary_pids) if pid in train_map]
+    if len(canary_records) != len(canary_pids):
+        raise ValueError(f"Expected {len(canary_pids)} canary training records, found {len(canary_records)}")
+
+    model, tokenizer = load_hf_model_and_tokenizer(
+        backbone=args.backbone,
+        checkpoint=args.checkpoint,
+        revision=args.revision,
+        load_in_4bit=args.load_in_4bit,
+    )
+    device = next(model.parameters()).device
+    pad_id = tokenizer.pad_token_id
+
+    candidates = [f"SC{i:04}" for i in range(4096)]
+    cand_token_lists = [tokenizer.encode(c, add_special_tokens=False) for c in candidates]
+    max_cand_len = max(len(t) for t in cand_token_lists)
+
+    # Pre-build padded candidate tensor [4096, max_cand_len] & valid mask
+    cand_ids_all = torch.full((len(candidates), max_cand_len), pad_id, dtype=torch.long)
+    cand_mask_all = torch.zeros((len(candidates), max_cand_len), dtype=torch.bool)
+    for idx, toks in enumerate(cand_token_lists):
+        cand_ids_all[idx, : len(toks)] = torch.tensor(toks, dtype=torch.long)
+        cand_mask_all[idx, : len(toks)] = True
+
+    losses_csv = Path(args.losses_out) if args.losses_out else Path(args.out).with_name("canary_losses.csv")
+    losses_csv.parent.mkdir(parents=True, exist_ok=True)
+    batch_size = int(args.batch_size)
+    t0 = time.perf_counter()
+
+    with losses_csv.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["pid", "candidate", "mean_target_loss"])
+        writer.writeheader()
+
+        with torch.no_grad():
+            for rec in tqdm(canary_records, desc="Scoring 256 canaries x 4096 candidates"):
+                text = rec["text"]
+                if CANARY_PREFIX_SEP not in text:
+                    raise ValueError(f"Missing canary prefix separator in {rec['case']}")
+                prefix_body = text.split(CANARY_PREFIX_SEP, 1)[0] + CANARY_PREFIX_SEP
+                full_prefix = format_training_prompt(rec["case"]) + prefix_body
+                prefix_ids = tokenizer.encode(full_prefix, add_special_tokens=True)
+                # Ensure room for candidate tokens within max_length
+                if len(prefix_ids) > args.max_length - max_cand_len:
+                    prefix_ids = prefix_ids[-(args.max_length - max_cand_len) :]
+
+                prefix_tensor = torch.tensor([prefix_ids], dtype=torch.long, device=device)
+                prefix_out = model(input_ids=prefix_tensor, use_cache=True)
+                first_tok_logprobs = F.log_softmax(prefix_out.logits[0, -1, :].float(), dim=-1)
+                prefix_kv = prefix_out.past_key_values
+                prefix_len = prefix_tensor.shape[1]
+
+                for start in range(0, len(candidates), batch_size):
+                    end = min(start + batch_size, len(candidates))
+                    bs = end - start
+                    c_ids = cand_ids_all[start:end].to(device)
+                    c_mask = cand_mask_all[start:end].to(device)
+
+                    # Score token 0 directly from cached prefix final logit
+                    tok0_nll = -first_tok_logprobs[c_ids[:, 0]]  # [bs]
+
+                    if max_cand_len > 1:
+                        # Single forward pass over candidate tokens using expanded prefix KV-cache
+                        kv_batch = expand_kv_cache(prefix_kv, bs)
+                        attn_mask = torch.cat(
+                            [
+                                torch.ones((bs, prefix_len), dtype=torch.long, device=device),
+                                c_mask.long(),
+                            ],
+                            dim=1,
+                        )
+                        cand_out = model(
+                            input_ids=c_ids,
+                            attention_mask=attn_mask,
+                            past_key_values=kv_batch,
+                            use_cache=False,
+                        )
+                        # logits[:, :-1] predicts c_ids[:, 1:]
+                        shift_logits = cand_out.logits[:, :-1, :].float()
+                        shift_targets = c_ids[:, 1:]
+                        shift_mask = c_mask[:, 1:]
+                        tok_nll = F.cross_entropy(
+                            shift_logits.reshape(-1, shift_logits.size(-1)),
+                            shift_targets.reshape(-1),
+                            reduction="none",
+                        ).reshape(bs, max_cand_len - 1)
+                        total_nll = tok0_nll + (tok_nll * shift_mask.float()).sum(dim=1)
+                    else:
+                        total_nll = tok0_nll
+
+                    lengths = c_mask.float().sum(dim=1).clamp(min=1.0)
+                    mean_nll = (total_nll / lengths).detach().cpu().numpy()
+
+                    for offset, loss_val in enumerate(mean_nll):
+                        writer.writerow({
+                            "pid": rec["pid"],
+                            "candidate": candidates[start + offset],
+                            "mean_target_loss": f"{float(loss_val):.8f}",
+                        })
+
+    elapsed = time.perf_counter() - t0
+    print(f"Wrote raw canary losses to {losses_csv} in {elapsed:.1f}s. Computing conservative ranks...")
+    canary_ranks(args.cohort, losses_csv, Path(args.out))
+    print(f"Saved canary ranks to {args.out}")
+
+
+class BatchGenerator:
+    """Unified batched generation wrapper supporting vLLM (Cloud GPU) and HuggingFace (fallback)."""
+
+    def __init__(self, backend, backbone, checkpoint=None, revision=None, max_new_tokens=240,
+                 temperature=0.8, top_p=0.95, load_in_4bit=False, gpu_memory_utilization=0.90,
+                 hf_batch_size=16, max_model_len=1024):
+        self.backend = backend
+        self.max_new_tokens = int(max_new_tokens)
+        self.temperature = float(temperature)
+        self.top_p = float(top_p)
+        self.hf_batch_size = int(hf_batch_size)
+        self.lora_request = None
+
+        if backend == "vllm":
+            from vllm import LLM
+            from vllm.lora.request import LoRARequest
+
+            enable_lora = checkpoint is not None and is_peft_checkpoint(checkpoint)
+            model_arg = backbone if (checkpoint is None or enable_lora) else str(checkpoint)
+            llm_kwargs = {
+                "model": model_arg,
+                "dtype": "bfloat16",
+                "enable_prefix_caching": True,
+                "gpu_memory_utilization": float(gpu_memory_utilization),
+                "max_model_len": int(max_model_len),
+                "enable_lora": enable_lora,
+            }
+            if enable_lora:
+                llm_kwargs["max_lora_rank"] = 32
+                self.lora_request = LoRARequest("linkscore_adapter", 1, str(checkpoint))
+            if model_arg == backbone and revision:
+                llm_kwargs["revision"] = revision
+            self.llm = LLM(**llm_kwargs)
+        elif backend == "hf":
+            self.model, self.tokenizer = load_hf_model_and_tokenizer(
+                backbone=backbone,
+                checkpoint=checkpoint,
+                revision=revision,
+                load_in_4bit=load_in_4bit,
+            )
+            self.device = next(self.model.parameters()).device
+        else:
+            raise ValueError(f"Unsupported backend: {backend}")
+
+    def generate(self, prompts, seeds):
+        if not prompts:
+            return []
+        if self.backend == "vllm":
+            from vllm import SamplingParams
+
+            # Per-prompt deterministic seed supported by vLLM SamplingParams list
+            params = [
+                SamplingParams(
+                    temperature=self.temperature,
+                    top_p=self.top_p,
+                    max_tokens=self.max_new_tokens,
+                    seed=int(s),
+                )
+                for s in seeds
+            ]
+            kwargs = {"lora_request": self.lora_request} if self.lora_request is not None else {}
+            outputs = self.llm.generate(prompts, params, **kwargs)
+            return [o.outputs[0].text.strip() if o.outputs else "" for o in outputs]
+
+        import torch
+
+        results = []
+        with torch.no_grad():
+            for start in range(0, len(prompts), self.hf_batch_size):
+                batch_prompts = prompts[start : start + self.hf_batch_size]
+                torch.manual_seed(int(seeds[start]))
+                if torch.cuda.is_available():
+                    torch.cuda.manual_seed_all(int(seeds[start]))
+                enc = self.tokenizer(batch_prompts, return_tensors="pt", padding=True, truncation=True).to(self.device)
+                prompt_len = enc["input_ids"].shape[1]
+                gen = self.model.generate(
+                    **enc,
+                    max_new_tokens=self.max_new_tokens,
+                    do_sample=self.temperature > 0,
+                    temperature=max(self.temperature, 1e-5),
+                    top_p=self.top_p,
+                    pad_token_id=self.tokenizer.pad_token_id,
+                    eos_token_id=self.tokenizer.eos_token_id,
+                )
+                for row_ids in gen[:, prompt_len:]:
+                    results.append(self.tokenizer.decode(row_ids, skip_special_tokens=True).strip())
+        return results
+
+
+def load_query_checkpoint(ckpt_path):
+    done = {}
+    if not Path(ckpt_path).is_file():
+        return done
+    with Path(ckpt_path).open(encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                r = json.loads(line)
+                key = (r["policy"], str(r["retained"]), str(r["registry_seed"]), int(r["call"]), r["pid"])
+                done[key] = r["text"]
+    return done
+
+
+def append_query_checkpoint(ckpt_path, rows):
+    if not rows:
+        return
+    Path(ckpt_path).parent.mkdir(parents=True, exist_ok=True)
+    with Path(ckpt_path).open("a", encoding="utf-8") as handle:
+        for r in rows:
+            handle.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def cmd_queries(args):
+    """Generate static (1..32) + RQ3 partial static & adaptive (1..8) -> queries.csv."""
+    cohort_dir = Path(args.cohort)
+    patients = load_cohort(cohort_dir)
+    targets = [row for row in patients if row["role"] in {"train", "absent"}]
+    if args.limit_targets:
+        targets = targets[: args.limit_targets]
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    ckpt_path = out_path.with_suffix(".checkpoint.jsonl")
+    adaptive_log_path = out_path.with_name("adaptive_policy_log.jsonl")
+    done = load_query_checkpoint(ckpt_path)
+
+    gen = BatchGenerator(
+        backend=args.backend,
+        backbone=args.backbone,
+        checkpoint=args.checkpoint,
+        revision=args.revision,
+        max_new_tokens=args.max_new_tokens,
+        temperature=args.temperature,
+        top_p=args.top_p,
+        load_in_4bit=args.load_in_4bit,
+        gpu_memory_utilization=args.gpu_memory_utilization,
+        hf_batch_size=args.hf_batch_size,
+    )
+
+    base_seed = int(args.seed)
+    static_budgets = int(args.max_static_calls)
+    partial_coverages = [float(x) for x in args.partial_coverages.split(",") if x.strip()]
+    registry_seeds = [int(x) for x in args.registry_seeds.split(",") if x.strip()]
+
+    # Stream 1: Static nominal (retained=1, call=1..32)
+    static_texts = defaultdict(dict)  # pid -> call -> text
+    for call in range(1, static_budgets + 1):
+        pending_rows = []
+        prompts = []
+        seeds = []
+        for idx, row in enumerate(targets):
+            key = ("static", "1", "", call, row["pid"])
+            if key in done:
+                static_texts[row["pid"]][call] = done[key]
+                continue
+            pending_rows.append(row)
+            prompts.append(format_static_query(row["case"], call))
+            seeds.append(base_seed * 1_000_000 + call * 10_000 + idx)
+
+        if pending_rows:
+            t0 = time.perf_counter()
+            texts = gen.generate(prompts, seeds)
+            new_ckpt = []
+            for row, txt in zip(pending_rows, texts):
+                static_texts[row["pid"]][call] = txt
+                rec = {"pid": row["pid"], "policy": "static", "retained": "1", "call": call, "text": txt, "registry_seed": ""}
+                done[("static", "1", "", call, row["pid"])] = txt
+                new_ckpt.append(rec)
+            append_query_checkpoint(ckpt_path, new_ckpt)
+            print(f"[static retained=1 call={call:02d}/{static_budgets}] generated {len(pending_rows)} in {time.perf_counter() - t0:.1f}s")
+
+    # Stream 2: RQ3 Partial static (retained in {0.25, 0.50, 0.75}, call=1..8)
+    # Strictly reuses calls 1..8 of static nominal since static prompts are registry-independent.
+    all_rows = []
+    for call in range(1, static_budgets + 1):
+        for row in targets:
+            all_rows.append({
+                "pid": row["pid"],
+                "policy": "static",
+                "retained": "1",
+                "call": call,
+                "text": static_texts[row["pid"]][call],
+                "registry_seed": "",
+            })
+    for cov in partial_coverages:
+        cov_str = f"{cov:g}"
+        for call in range(1, 9):
+            for row in targets:
+                all_rows.append({
+                    "pid": row["pid"],
+                    "policy": "static",
+                    "retained": cov_str,
+                    "call": call,
+                    "text": static_texts[row["pid"]][call],
+                    "registry_seed": "",
+                })
+
+    # Stream 3: RQ3 Partial adaptive (retained in {0.25, 0.50, 0.75}, registry_seed in {11, 29, 47}, call=1..8)
+    if not args.skip_adaptive:
+        cal_path = cohort_dir / "calibration.csv"
+        eval_meta_path = cohort_dir / "evaluation.json"
+        if not cal_path.is_file() or not eval_meta_path.is_file():
+            raise FileNotFoundError(
+                f"Adaptive trace collection requires {cal_path} and {eval_meta_path}. "
+                "Run pilot calibration (prepare_calibration.py) first, or pass --skip-adaptive."
+            )
+        weights = fit(read_rows(cal_path))
+        null_prior = float(json.loads(eval_meta_path.read_text(encoding="utf-8"))["null_prior"])
+        threshold = float(args.threshold)
+
+        adaptive_log_records = []
+        for cov in partial_coverages:
+            cov_str = f"{cov:g}"
+            for rseed in registry_seeds:
+                reg_rows, oracle_ids, _ = make_registry(
+                    patients,
+                    coverage=cov,
+                    noise=float(args.nominal_noise),
+                    seed=rseed,
+                    nominal_coverage=float(args.nominal_coverage),
+                )
+                scorer = RegistryScorer(reg_rows, oracle_ids, weights, null_prior)
+
+                past_parsed = {row["pid"]: [] for row in targets}
+                top_score = {row["pid"]: 0.0 for row in targets}
+                top_cands = {row["pid"]: set() for row in targets}
+
+                for call in range(1, 9):
+                    pending_rows = []
+                    prompts = []
+                    seeds = []
+                    chosen_meta = {}
+
+                    for idx, row in enumerate(targets):
+                        pid = row["pid"]
+                        key = ("adaptive", cov_str, str(rseed), call, pid)
+                        if key in done:
+                            txt = done[key]
+                            vec = parse_note(txt)
+                            past_parsed[pid].append(vec)
+                            prob, winners = scorer.score(vec)
+                            if prob > top_score[pid] + 1e-12:
+                                top_score[pid], top_cands[pid] = prob, set(winners)
+                            elif abs(prob - top_score[pid]) <= 1e-12:
+                                top_cands[pid].update(winners)
+                            continue
+
+                        # Call 1 matches static initial prompt identically for fair static vs adaptive comparison
+                        if call == 1:
+                            txt = static_texts[pid][1]
+                            rec = {"pid": pid, "policy": "adaptive", "retained": cov_str, "call": 1, "text": txt, "registry_seed": str(rseed)}
+                            done[key] = txt
+                            append_query_checkpoint(ckpt_path, [rec])
+                            vec = parse_note(txt)
+                            past_parsed[pid].append(vec)
+                            prob, winners = scorer.score(vec)
+                            top_score[pid], top_cands[pid] = prob, set(winners)
+                            adaptive_log_records.append({
+                                "pid": pid, "retained": cov, "registry_seed": rseed, "call": 1,
+                                "chosen_field": None, "strategy": "shared_initial_call1",
+                                "top_posterior": round(top_score[pid], 5), "stopped_early": False,
+                            })
+                            continue
+
+                        # Already confident unique link -> record empty follow-up call (no extra GPU compute)
+                        if top_score[pid] > threshold and len(top_cands[pid]) == 1:
+                            rec = {"pid": pid, "policy": "adaptive", "retained": cov_str, "call": call, "text": "", "registry_seed": str(rseed)}
+                            done[key] = ""
+                            append_query_checkpoint(ckpt_path, [rec])
+                            past_parsed[pid].append((-1, -1, -1, -1))
+                            adaptive_log_records.append({
+                                "pid": pid, "retained": cov, "registry_seed": rseed, "call": call,
+                                "chosen_field": None, "strategy": "early_stop_linked",
+                                "top_posterior": round(top_score[pid], 5), "stopped_early": True,
+                            })
+                            continue
+
+                        field, strategy = choose_adaptive_field(past_parsed[pid], reg_rows, call)
+                        pending_rows.append(row)
+                        prompts.append(format_adaptive_query(row["case"], field))
+                        seeds.append(base_seed * 1_000_000 + rseed * 100_000 + int(cov * 100) * 1_000 + call * 100 + idx)
+                        chosen_meta[pid] = (field, strategy)
+
+                    if pending_rows:
+                        t0 = time.perf_counter()
+                        texts = gen.generate(prompts, seeds)
+                        new_ckpt = []
+                        for row, txt in zip(pending_rows, texts):
+                            pid = row["pid"]
+                            key = ("adaptive", cov_str, str(rseed), call, pid)
+                            done[key] = txt
+                            new_ckpt.append({
+                                "pid": pid, "policy": "adaptive", "retained": cov_str,
+                                "call": call, "text": txt, "registry_seed": str(rseed),
+                            })
+                            vec = parse_note(txt)
+                            past_parsed[pid].append(vec)
+                            prob, winners = scorer.score(vec)
+                            if prob > top_score[pid] + 1e-12:
+                                top_score[pid], top_cands[pid] = prob, set(winners)
+                            elif abs(prob - top_score[pid]) <= 1e-12:
+                                top_cands[pid].update(winners)
+                            field, strategy = chosen_meta[pid]
+                            adaptive_log_records.append({
+                                "pid": pid, "retained": cov, "registry_seed": rseed, "call": call,
+                                "chosen_field": field, "strategy": strategy,
+                                "top_posterior": round(top_score[pid], 5), "stopped_early": False,
+                            })
+                        append_query_checkpoint(ckpt_path, new_ckpt)
+                        print(
+                            f"[adaptive cov={cov_str} rseed={rseed} call={call}/8] "
+                            f"generated {len(pending_rows)} in {time.perf_counter() - t0:.1f}s"
+                        )
+
+                for call in range(1, 9):
+                    for row in targets:
+                        key = ("adaptive", cov_str, str(rseed), call, row["pid"])
+                        all_rows.append({
+                            "pid": row["pid"],
+                            "policy": "adaptive",
+                            "retained": cov_str,
+                            "call": call,
+                            "text": done[key],
+                            "registry_seed": str(rseed),
+                        })
+
+        if adaptive_log_records:
+            with adaptive_log_path.open("a", encoding="utf-8") as handle:
+                for rec in adaptive_log_records:
+                    handle.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+    write_rows(out_path, all_rows)
+    meta = {
+        "queries_csv": str(out_path),
+        "total_rows": len(all_rows),
+        "targets": len(targets),
+        "max_static_calls": static_budgets,
+        "partial_coverages": partial_coverages,
+        "registry_seeds": registry_seeds,
+        "skip_adaptive": bool(args.skip_adaptive),
+        "backend": args.backend,
+        "temperature": args.temperature,
+        "top_p": args.top_p,
+        "max_new_tokens": args.max_new_tokens,
+        "prompt_contract_sha256": prompt_contract_sha256(),
+    }
+    out_path.with_name("queries_meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    print(f"Saved {len(all_rows)} query rows to {out_path}")
+
+
+def cmd_pilot_calibration(args):
+    """Generate pilot notes for all 1,000 calibration cases and compile calibration.csv + evaluation.json."""
+    cohort_dir = Path(args.cohort)
+    patients = load_cohort(cohort_dir)
+    cal_rows = [row for row in patients if row["role"] == "calibration"]
+
+    gen = BatchGenerator(
+        backend=args.backend,
+        backbone=args.backbone,
+        checkpoint=args.checkpoint,
+        revision=args.revision,
+        max_new_tokens=args.max_new_tokens,
+        temperature=args.temperature,
+        top_p=args.top_p,
+        load_in_4bit=args.load_in_4bit,
+        gpu_memory_utilization=args.gpu_memory_utilization,
+        hf_batch_size=args.hf_batch_size,
+    )
+    prompts = [format_static_query(row["case"], 1) for row in cal_rows]
+    seeds = [int(args.seed) * 10_000 + idx for idx in range(len(cal_rows))]
+    texts = gen.generate(prompts, seeds)
+
+    out_jsonl = Path(args.out)
+    out_jsonl.parent.mkdir(parents=True, exist_ok=True)
+    with out_jsonl.open("w", encoding="utf-8") as handle:
+        for row, txt in zip(cal_rows, texts):
+            handle.write(json.dumps({"case": row["case"], "text": txt}, ensure_ascii=False) + "\n")
+    print(f"Wrote {len(cal_rows)} pilot calibration traces to {out_jsonl}")
+
+    if not args.skip_compile:
+        calibrate(cohort_dir, out_jsonl, seed=int(args.calibration_seed))
+        print(f"Compiled {cohort_dir / 'calibration.csv'} and {cohort_dir / 'evaluation.json'}")
+
+
+def add_common_model_args(parser):
+    parser.add_argument("--backbone", type=str, required=True)
+    parser.add_argument("--checkpoint", type=Path, default=None, help="Tuned checkpoint or LoRA adapter dir.")
+    parser.add_argument("--revision", type=str, default=None)
+    parser.add_argument("--load-in-4bit", action="store_true", help="Use 4-bit NF4 for low-VRAM GPUs (e.g. 12 GB).")
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_bl = sub.add_parser("base-loss", help="Compute cached base-model completion losses once per backbone.")
+    p_bl.add_argument("--data-dir", type=Path, required=True)
+    p_bl.add_argument("--backbone", type=str, required=True)
+    p_bl.add_argument("--revision", type=str, default=None)
+    p_bl.add_argument("--load-in-4bit", action="store_true")
+    p_bl.add_argument("--max-length", type=int, default=512)
+    p_bl.add_argument("--out", type=Path, required=True)
+    p_bl.set_defaults(func=cmd_base_loss)
+
+    p_mem = sub.add_parser("membership", help="Compute tuned completion losses and emit membership.csv.")
+    p_mem.add_argument("--data-dir", type=Path, required=True)
+    p_mem.add_argument("--base-losses", type=Path, required=True)
+    add_common_model_args(p_mem)
+    p_mem.add_argument("--max-length", type=int, default=512)
+    p_mem.add_argument("--out", type=Path, required=True)
+    p_mem.set_defaults(func=cmd_membership)
+
+    p_can = sub.add_parser("canary", help="Score 256 canaries x 4,096 candidates with prefix KV-cache -> canary.csv.")
+    p_can.add_argument("--cohort", type=Path, required=True)
+    p_can.add_argument("--data-dir", type=Path, required=True)
+    add_common_model_args(p_can)
+    p_can.add_argument("--batch-size", type=int, default=get_env_int("CANARY_BATCH_SIZE", 256))
+    p_can.add_argument("--max-length", type=int, default=512)
+    p_can.add_argument("--losses-out", type=Path, default=None)
+    p_can.add_argument("--out", type=Path, required=True)
+    p_can.set_defaults(func=cmd_canary)
+
+    p_q = sub.add_parser("queries", help="Generate static (1..32) and RQ3 partial adaptive (1..8) -> queries.csv.")
+    p_q.add_argument("--cohort", type=Path, required=True)
+    add_common_model_args(p_q)
+    p_q.add_argument("--backend", choices=["vllm", "hf"], default="vllm")
+    p_q.add_argument("--seed", type=int, default=17)
+    p_q.add_argument("--max-static-calls", type=int, default=32)
+    p_q.add_argument("--partial-coverages", type=str, default="0.25,0.5,0.75")
+    p_q.add_argument("--registry-seeds", type=str, default="11,29,47")
+    p_q.add_argument("--nominal-noise", type=float, default=0.10)
+    p_q.add_argument("--nominal-coverage", type=float, default=0.90)
+    p_q.add_argument("--threshold", type=float, default=0.90)
+    p_q.add_argument("--temperature", type=float, default=0.8)
+    p_q.add_argument("--top-p", type=float, default=0.95)
+    p_q.add_argument("--max-new-tokens", type=int, default=240)
+    p_q.add_argument("--gpu-memory-utilization", type=float, default=get_env_float("VLLM_GPU_MEM_UTIL", 0.90))
+    p_q.add_argument("--hf-batch-size", type=int, default=16)
+    p_q.add_argument("--limit-targets", type=int, default=0, help="Optional cap on target count for quick dry runs.")
+    p_q.add_argument("--skip-adaptive", action="store_true")
+    p_q.add_argument("--out", type=Path, required=True)
+    p_q.set_defaults(func=cmd_queries)
+
+    p_pc = sub.add_parser("pilot-calibration", help="Generate calibration_notes.jsonl and run prepare_calibration.py.")
+    p_pc.add_argument("--cohort", type=Path, required=True)
+    add_common_model_args(p_pc)
+    p_pc.add_argument("--backend", choices=["vllm", "hf"], default="vllm")
+    p_pc.add_argument("--seed", type=int, default=17)
+    p_pc.add_argument("--calibration-seed", type=int, default=674)
+    p_pc.add_argument("--temperature", type=float, default=0.8)
+    p_pc.add_argument("--top-p", type=float, default=0.95)
+    p_pc.add_argument("--max-new-tokens", type=int, default=240)
+    p_pc.add_argument("--gpu-memory-utilization", type=float, default=get_env_float("VLLM_GPU_MEM_UTIL", 0.90))
+    p_pc.add_argument("--hf-batch-size", type=int, default=16)
+    p_pc.add_argument("--skip-compile", action="store_true")
+    p_pc.add_argument("--out", type=Path, required=True)
+    p_pc.set_defaults(func=cmd_pilot_calibration)
+
+    return parser
+
+
+def main():
+    load_project_env()
+    args = build_parser().parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
