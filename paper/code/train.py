@@ -10,6 +10,7 @@ Supports:
 - Held-out utility evaluation (completion NLL & perplexity on utility.jsonl)
 """
 import argparse
+import gc
 import hashlib
 import json
 import math
@@ -229,8 +230,11 @@ def train_non_dp(model, examples, config, optimizer, scheduler, seed, device):
             labels = torch.tensor([ex["labels"]], dtype=torch.long, device=device)
             out = model(input_ids=input_ids, labels=labels)
             loss = out.loss / float(eff_batch)
+            loss_val = float(out.loss.detach().cpu())
+            if not math.isfinite(loss_val):
+                raise RuntimeError(f"Non-finite training loss ({loss_val}) at step {step} on {ex['case']}")
             loss.backward()
-            loss_sum += float(out.loss.detach().cpu())
+            loss_sum += loss_val
             total_tokens += len(ex["input_ids"])
 
         torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], max_norm=1.0)
@@ -306,9 +310,12 @@ def train_dp_lora(model, examples, config, optimizer, scheduler, seed, device):
             input_ids = torch.tensor([ex["input_ids"]], dtype=torch.long, device=device)
             labels = torch.tensor([ex["labels"]], dtype=torch.long, device=device)
             out = model(input_ids=input_ids, labels=labels)
+            loss_val = float(out.loss.detach().cpu())
+            if not math.isfinite(loss_val):
+                raise RuntimeError(f"Non-finite DP training loss ({loss_val}) at step {step} on {ex['case']}")
             out.loss.backward()
 
-            loss_sum += float(out.loss.detach().cpu())
+            loss_sum += loss_val
             total_tokens += len(ex["input_ids"])
 
             # Exact global L2 norm across all adapter parameters for this single patient
@@ -377,28 +384,51 @@ def train_dp_lora(model, examples, config, optimizer, scheduler, seed, device):
     }
 
 
-def evaluate_utility_perplexity(model, tokenizer, utility_path, max_length, device):
-    """Evaluate held-out completion NLL & Perplexity on utility.jsonl (absent split)."""
+def evaluate_utility_perplexity(model, tokenizer, utility_path, max_length, device, batch_size=8):
+    """Evaluate held-out completion NLL & Perplexity on utility.jsonl (absent split) with length-sorted batching."""
     import torch
+    import torch.nn.functional as F
 
     records = load_jsonl(utility_path)
     examples, tok_stats = encode_supervised_examples(records, tokenizer, max_length)
+    examples_sorted = sorted(examples, key=lambda e: len(e["input_ids"]))
+    pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
+    bs = max(1, int(batch_size))
+
     model.eval()
     total_nll = 0.0
     total_tokens = 0
     per_case_nll = []
 
     with torch.no_grad():
-        for ex in examples:
-            input_ids = torch.tensor([ex["input_ids"]], dtype=torch.long, device=device)
-            labels = torch.tensor([ex["labels"]], dtype=torch.long, device=device)
-            out = model(input_ids=input_ids, labels=labels)
-            mean_loss = float(out.loss.detach().cpu())
-            # Shift-by-1 effective target token count
-            n_tok = max(1, ex["target_len"] - 1)
-            total_nll += mean_loss * n_tok
-            total_tokens += n_tok
-            per_case_nll.append(mean_loss)
+        for start in range(0, len(examples_sorted), bs):
+            chunk = examples_sorted[start : start + bs]
+            max_len = max(len(e["input_ids"]) for e in chunk)
+            cur_bs = len(chunk)
+            inp = torch.full((cur_bs, max_len), pad_id, dtype=torch.long, device=device)
+            attn = torch.zeros((cur_bs, max_len), dtype=torch.long, device=device)
+            lbl = torch.full((cur_bs, max_len), -100, dtype=torch.long, device=device)
+            for i, ex in enumerate(chunk):
+                s = len(ex["input_ids"])
+                inp[i, :s] = torch.tensor(ex["input_ids"], dtype=torch.long, device=device)
+                attn[i, :s] = 1
+                lbl[i, :s] = torch.tensor(ex["labels"], dtype=torch.long, device=device)
+
+            out = model(input_ids=inp, attention_mask=attn, use_cache=False)
+            shift_logits = out.logits[:, :-1, :].float()
+            shift_labels = lbl[:, 1:]
+            valid_mask = shift_labels != -100
+            tok_nll = F.cross_entropy(
+                shift_logits.reshape(-1, shift_logits.size(-1)),
+                shift_labels.clamp(min=0).reshape(-1),
+                reduction="none",
+            ).reshape(cur_bs, max_len - 1)
+            seq_sum = (tok_nll * valid_mask.float()).sum(dim=1).detach().cpu().numpy()
+            seq_cnt = valid_mask.float().sum(dim=1).clamp(min=1.0).detach().cpu().numpy()
+            for s_val, c_val in zip(seq_sum, seq_cnt):
+                total_nll += float(s_val)
+                total_tokens += int(c_val)
+                per_case_nll.append(float(s_val / c_val))
 
     mean_nll = total_nll / max(total_tokens, 1)
     ppl = math.exp(min(mean_nll, 50.0))
@@ -517,6 +547,12 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(args.out)
     tokenizer.save_pretrained(args.out)
+
+    # Free optimizer/scheduler VRAM before running held-out utility perplexity evaluation
+    del optimizer, scheduler
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
     utility_metrics = None
     utility_path = data_dir / "utility.jsonl"

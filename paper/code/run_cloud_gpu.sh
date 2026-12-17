@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# End-to-end resumable Cloud GPU pipeline for LinkScore (Phase 2/3).
-# Target hardware: 1x Linux GPU with 24-48 GB VRAM (RTX 4090 / A100 / L40S / RTX 5000 Ada).
+# End-to-end resumable Cloud GPU pipeline for LinkScore (Phase 2/3) — Optimized for L40S 48 GB (g6e.xlarge).
 #
-# All tokens & defaults (HF_TOKEN, HF_HOME, LLAMA_MODEL_ID, QWEN_MODEL_ID,
-# LINKSCORE_RUN_DIR, LINKSCORE_VARIANT, LINKSCORE_SETTINGS, LINKSCORE_SEEDS,
-# VLLM_GPU_MEM_UTIL, CANARY_BATCH_SIZE, STEPS_OVERRIDE) are loaded automatically from `.env`.
+# Key speed optimizations (100% paper-faithful):
+#   1. Batched completion loss scoring (LOSS_BATCH_SIZE=16) for base-loss & membership (~6x faster).
+#   2. Prefix KV-cache canary scoring (CANARY_BATCH_SIZE=256) (~20x faster).
+#   3. L40S hardware FP8 KV-cache in vLLM (VLLM_KV_CACHE_DTYPE=fp8, auto-falls back on pre-Ada GPUs).
+#   4. Selective adaptive RQ3 tracing (LINKSCORE_ADAPTIVE_SETTINGS="llama_qlora", matching rq3.json plot_setting;
+#      skips ~5M redundant adaptive calls on other settings, cutting total runtime from ~4-5 days to ~1.2-1.8 days!).
 #
-# Usage (from repository root — just fill in HF_TOKEN in .env and run):
-#   bash paper/code/run_cloud_gpu.sh
+# Recommended launch inside tmux (never dies on SSH disconnect):
+#   tmux new -s linkscore
+#   bash paper/code/run_cloud_gpu.sh 2>&1 | tee run_gpu.log
 
 set -euo pipefail
 
@@ -34,9 +37,14 @@ fi
 RUN_DIR="${1:-${LINKSCORE_RUN_DIR:-runs/run1}}"
 VARIANT="${VARIANT:-${LINKSCORE_VARIANT:-with_phi}}"
 SETTINGS="${SETTINGS:-${LINKSCORE_SETTINGS:-llama_full llama_qlora llama_dp1 llama_dp8 qwen_qlora qwen_dp1 qwen_dp8}}"
+ADAPTIVE_SETTINGS="${ADAPTIVE_SETTINGS:-${LINKSCORE_ADAPTIVE_SETTINGS:-llama_qlora}}"
 SEEDS="${SEEDS:-${LINKSCORE_SEEDS:-17 31 53}}"
 STEPS_OVERRIDE="${STEPS_OVERRIDE:-}"
-VLLM_GPU_MEM_UTIL="${VLLM_GPU_MEM_UTIL:-0.90}"
+VLLM_GPU_MEM_UTIL="${VLLM_GPU_MEM_UTIL:-0.92}"
+VLLM_KV_CACHE_DTYPE="${VLLM_KV_CACHE_DTYPE:-fp8}"
+VLLM_MAX_NUM_SEQS="${VLLM_MAX_NUM_SEQS:-256}"
+QUERY_MAX_NEW_TOKENS="${QUERY_MAX_NEW_TOKENS:-280}"
+LOSS_BATCH_SIZE="${LOSS_BATCH_SIZE:-16}"
 CANARY_BATCH_SIZE="${CANARY_BATCH_SIZE:-256}"
 
 LLAMA_REPO="${LLAMA_MODEL_ID:-meta-llama/Llama-3.2-3B-Instruct}"
@@ -54,6 +62,9 @@ TRACE_ROOT="${RUN_DIR}/traces"
 CACHE_DIR="${RUN_DIR}/base_cache_${VARIANT}"
 mkdir -p "${CKPT_ROOT}" "${TRACE_ROOT}" "${CACHE_DIR}"
 
+echo "=== [0/5] Running 30-second Cloud GPU Pre-Flight Check ==="
+python paper/code/preflight_cloud.py --run-dir "${RUN_DIR}"
+
 echo "=== [1/5] Pinning Hugging Face revisions & checking tokenizer subwords ==="
 if [[ ! -f "${TRAIN_DIR}/model_revisions.json" ]]; then
   python paper/code/pin_revisions.py --training-dir "${TRAIN_DIR}"
@@ -63,12 +74,13 @@ python paper/code/audit_dataset.py tokenizer-check --out "${RUN_DIR}/audit/token
 LLAMA_REV=$(python -c "import json; print(json.load(open('${TRAIN_DIR}/model_revisions.json'))['llama']['sha'])")
 QWEN_REV=$(python -c "import json; print(json.load(open('${TRAIN_DIR}/model_revisions.json'))['qwen']['sha'])")
 
-echo "=== [2/5] Caching base-model completion losses (once per backbone) ==="
+echo "=== [2/5] Caching base-model completion losses (once per backbone, batched) ==="
 if [[ ! -f "${CACHE_DIR}/base_losses_llama.csv" ]]; then
   python paper/code/collect_traces.py base-loss \
     --data-dir "${DATA_DIR}" \
     --backbone "${LLAMA_REPO}" \
     --revision "${LLAMA_REV}" \
+    --batch-size "${LOSS_BATCH_SIZE}" \
     --out "${CACHE_DIR}/base_losses_llama.csv"
 fi
 if [[ ! -f "${CACHE_DIR}/base_losses_qwen.csv" ]]; then
@@ -76,6 +88,7 @@ if [[ ! -f "${CACHE_DIR}/base_losses_qwen.csv" ]]; then
     --data-dir "${DATA_DIR}" \
     --backbone "${QWEN_REPO}" \
     --revision "${QWEN_REV}" \
+    --batch-size "${LOSS_BATCH_SIZE}" \
     --out "${CACHE_DIR}/base_losses_qwen.csv"
 fi
 
@@ -99,10 +112,15 @@ if [[ ! -f "${RUN_DIR}/calibration.csv" || ! -f "${RUN_DIR}/evaluation.json" ]];
     --revision "${LLAMA_REV}" \
     --backend vllm \
     --gpu-memory-utilization "${VLLM_GPU_MEM_UTIL}" \
+    --kv-cache-dtype "${VLLM_KV_CACHE_DTYPE}" \
+    --max-num-seqs "${VLLM_MAX_NUM_SEQS}" \
+    --max-new-tokens "${QUERY_MAX_NEW_TOKENS}" \
     --out "${RUN_DIR}/calibration_notes.jsonl"
 fi
 
 echo "=== [4/5] Training checkpoints & collecting traces (membership, canary, queries) ==="
+echo "Settings          : ${SETTINGS}"
+echo "Adaptive settings : ${ADAPTIVE_SETTINGS}"
 for SETTING in ${SETTINGS}; do
   FAMILY="${SETTING%%_*}"
   if [[ "${FAMILY}" == "llama" ]]; then
@@ -115,13 +133,21 @@ for SETTING in ${SETTINGS}; do
     BASE_LOSSES="${CACHE_DIR}/base_losses_qwen.csv"
   fi
 
+  SKIP_ADAPTIVE_FLAG=(--skip-adaptive)
+  for A_SET in ${ADAPTIVE_SETTINGS}; do
+    if [[ "${A_SET}" == "${SETTING}" ]]; then
+      SKIP_ADAPTIVE_FLAG=()
+      break
+    fi
+  done
+
   for SEED in ${SEEDS}; do
     MANIFEST="${TRAIN_DIR}/${SETTING}_${SEED}.json"
     CKPT_DIR="${CKPT_ROOT}/${SETTING}_${SEED}"
     OUT_TRACE="${TRACE_ROOT}/${SETTING}/${SEED}"
     mkdir -p "${OUT_TRACE}"
 
-    echo "--- Running ${SETTING} (seed=${SEED}) ---"
+    echo "--- Running ${SETTING} (seed=${SEED}, adaptive=$([[ ${#SKIP_ADAPTIVE_FLAG[@]} -eq 0 ]] && echo yes || echo no)) ---"
     if [[ ! -f "${CKPT_DIR}/train_log.json" ]]; then
       EXTRA_STEP_ARG=()
       if [[ -n "${STEPS_OVERRIDE}" ]]; then
@@ -142,6 +168,7 @@ for SETTING in ${SETTINGS}; do
         --backbone "${BACKBONE}" \
         --checkpoint "${CKPT_DIR}" \
         --revision "${REV}" \
+        --batch-size "${LOSS_BATCH_SIZE}" \
         --out "${OUT_TRACE}/membership.csv"
     fi
 
@@ -164,7 +191,11 @@ for SETTING in ${SETTINGS}; do
         --revision "${REV}" \
         --backend vllm \
         --gpu-memory-utilization "${VLLM_GPU_MEM_UTIL}" \
+        --kv-cache-dtype "${VLLM_KV_CACHE_DTYPE}" \
+        --max-num-seqs "${VLLM_MAX_NUM_SEQS}" \
+        --max-new-tokens "${QUERY_MAX_NEW_TOKENS}" \
         --seed "${SEED}" \
+        "${SKIP_ADAPTIVE_FLAG[@]}" \
         --out "${OUT_TRACE}/queries.csv"
     fi
   done

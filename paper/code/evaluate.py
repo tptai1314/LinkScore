@@ -242,18 +242,26 @@ def run(cohort, config, out):
     experiment = config["experiment"]
     conditions = [(1.0, nominal, primary_h, "static", (), False)]
     if experiment == "rq3":
-        conditions = [(1.0, noise, h, "static", (), False)
-                      for noise in config["noise"] for h in config["thresholds"]]
-        conditions += [(coverage, nominal, primary_h, policy, (), False)
-                       for coverage in config["partial"] for policy in ("static", "adaptive")]
-        conditions += [(1.0, nominal, primary_h, "static", (i,), False) for i in range(len(FIELDS))]
-        conditions += [(1.0, nominal, primary_h, "static", (), True),
-                       (1.0, nominal, primary_h, "oracle", (), False)]
+        adaptive_settings = set(config.get("adaptive_settings", settings))
+        conditions_static = [(1.0, noise, h, "static", (), False)
+                             for noise in config["noise"] for h in config["thresholds"]]
+        conditions_static += [(coverage, nominal, primary_h, "static", (), False)
+                              for coverage in config["partial"]]
+        conditions_static += [(1.0, nominal, primary_h, "static", (i,), False) for i in range(len(FIELDS))]
+        conditions_static += [(1.0, nominal, primary_h, "static", (), True),
+                              (1.0, nominal, primary_h, "oracle", (), False)]
+        conditions_adaptive = [(coverage, nominal, primary_h, "adaptive", (), False)
+                               for coverage in config["partial"]]
+    else:
+        adaptive_settings = set()
+        conditions_static = conditions
+        conditions_adaptive = []
     budgets = config.get("budgets", [primary_q])
     result_rows, summaries, stability, sensitivity, category_rows = [], [], [], [], []
     groups = defaultdict(list)
     means_boot, plot_rows = defaultdict(list), []
     for setting in settings:
+        setting_conditions = conditions_static + (conditions_adaptive if setting in adaptive_settings else [])
         for seed in config["seed"]:
             folder = cohort / "traces" / setting / str(seed)
             parsed, raw = group_traces(folder / "queries.csv", set(patient))
@@ -261,7 +269,7 @@ def run(cohort, config, out):
             results_by_condition = {}
             registry_seeds = config["registry_seed"] if experiment == "rq3" else config["registry_seed"][:1]
             for registry_seed in registry_seeds:
-                for retained, noise, h, policy, omitted, neutral in conditions:
+                for retained, noise, h, policy, omitted, neutral in setting_conditions:
                     key = (registry_seed, retained, noise, omitted, neutral)
                     if key not in scorers:
                         rows, oracle, realized = make_registry(patients, retained, noise, registry_seed,

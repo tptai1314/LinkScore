@@ -209,7 +209,24 @@ def test_canary_kv_cache_exactness():
 
     max_err = float(np.max(np.abs(fast_mean - naive_mean)))
     assert max_err < 1e-4, f"KV-cache canary mismatch! fast={fast_mean}, naive={naive_mean}, max_err={max_err}"
-    print(f"[PASS] test_canary_kv_cache_exactness (max_abs_err={max_err:.2e})")
+
+    # Verify batched compute_completion_losses matches batch_size=1 to < 1e-4
+    sample_recs = [
+        {"pid": "p1", "case": "case-1", "text": "short note"},
+        {"pid": "p2", "case": "case-2", "text": "a noticeably longer synthetic clinical encounter note here"},
+        {"pid": "p3", "case": "case-3", "text": "medium length note text"},
+    ]
+
+    class _Vocab64Tok(_MiniTokenizer):
+        def encode(self, text, add_special_tokens=True):
+            return [3 + (t % 58) for t in super().encode(text, add_special_tokens=add_special_tokens)]
+
+    vtok = _Vocab64Tok()
+    l_bs1 = collect_traces.compute_completion_losses(model, vtok, sample_recs, max_length=64, batch_size=1)
+    l_bs4 = collect_traces.compute_completion_losses(model, vtok, sample_recs, max_length=64, batch_size=4)
+    loss_err = max(abs(l_bs1[k] - l_bs4[k]) for k in l_bs1)
+    assert loss_err < 1e-4, f"Batched completion loss mismatch: max_err={loss_err}"
+    print(f"[PASS] test_canary_kv_cache_exactness (kv_err={max_err:.2e}, batched_loss_err={loss_err:.2e})")
 
 
 def test_end_to_end_traces_to_analyze_extra():
@@ -332,8 +349,9 @@ def test_end_to_end_traces_to_analyze_extra():
                         for call in range(1, 9):
                             q_rows.append({"pid": p["pid"], "policy": "static", "retained": cov, "call": call,
                                            "text": synth_note(p) if rng.random() > 0.2 else "", "registry_seed": ""})
-                            q_rows.append({"pid": p["pid"], "policy": "adaptive", "retained": cov, "call": call,
-                                           "text": synth_note(p) if rng.random() > 0.15 else "", "registry_seed": "11"})
+                            if setting == "llama_qlora":
+                                q_rows.append({"pid": p["pid"], "policy": "adaptive", "retained": cov, "call": call,
+                                               "text": synth_note(p) if rng.random() > 0.15 else "", "registry_seed": "11"})
                 write_rows(out / "queries.csv", q_rows)
 
                 cdir = ckpt_root / f"{setting}_{seed}"
@@ -352,7 +370,7 @@ def test_end_to_end_traces_to_analyze_extra():
         for exp, extra in (
             ("rq1", {}),
             ("rq2", {"budgets": [1, 2, 4, 8, 16, 32], "stability_margin": 0.02}),
-            ("rq3", {"noise": [0, 0.1, 0.2], "thresholds": [0.75, 0.9], "partial": [0.25, 0.5, 0.75]}),
+            ("rq3", {"noise": [0, 0.1, 0.2], "thresholds": [0.75, 0.9], "partial": [0.25, 0.5, 0.75], "adaptive_settings": ["llama_qlora"]}),
         ):
             ecfg = dict(cfg, experiment=exp, **extra)
             cpath = root / f"{exp}.json"

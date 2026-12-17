@@ -17,7 +17,7 @@ import time
 import numpy as np
 
 from baselines import canary_ranks
-from env_config import get_env_float, get_env_int, get_hf_token, load_project_env
+from env_config import get_env_float, get_env_int, get_env_str, get_hf_token, load_project_env
 from linkscore import RegistryScorer, fit, load_cohort, make_registry, parse_note, read_rows, unique_map, write_rows
 from prepare_calibration import calibrate
 from prompts import (
@@ -99,28 +99,64 @@ def load_hf_model_and_tokenizer(backbone, checkpoint=None, revision=None, load_i
     return model, tokenizer
 
 
-def compute_completion_losses(model, tokenizer, records, max_length=512):
-    """Return dict pid -> mean target-token loss (identical prompt/completion mask as train.py)."""
+def compute_completion_losses(model, tokenizer, records, max_length=512, batch_size=16):
+    """Return dict pid -> mean target-token loss using length-sorted batched forward passes."""
     import torch
+    import torch.nn.functional as F
     from tqdm import tqdm
 
     device = next(model.parameters()).device
     eos_id = tokenizer.eos_token_id
+    pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else eos_id
+
+    prepared = []
+    for rec in records:
+        prompt_ids = tokenizer.encode(format_training_prompt(rec["case"]), add_special_tokens=True)
+        comp_ids = tokenizer.encode(rec["text"], add_special_tokens=False) + [eos_id]
+        max_comp = max_length - len(prompt_ids)
+        if max_comp <= 0:
+            raise ValueError(f"Prompt exceeds max_length={max_length} for {rec['case']}")
+        comp_ids = comp_ids[:max_comp]
+        input_ids = prompt_ids + comp_ids
+        labels = [-100] * len(prompt_ids) + comp_ids
+        prepared.append((rec["pid"], input_ids, labels))
+
+    # Sort by length to minimize padding waste (does not change numerical results)
+    prepared.sort(key=lambda item: len(item[1]))
+    bs = max(1, int(batch_size))
     losses = {}
 
     with torch.no_grad():
-        for rec in tqdm(records, desc="Scoring completion losses"):
-            prompt_ids = tokenizer.encode(format_training_prompt(rec["case"]), add_special_tokens=True)
-            comp_ids = tokenizer.encode(rec["text"], add_special_tokens=False) + [eos_id]
-            max_comp = max_length - len(prompt_ids)
-            if max_comp <= 0:
-                raise ValueError(f"Prompt exceeds max_length={max_length} for {rec['case']}")
-            comp_ids = comp_ids[:max_comp]
+        for start in tqdm(range(0, len(prepared), bs), desc="Scoring completion losses"):
+            chunk = prepared[start : start + bs]
+            max_len = max(len(item[1]) for item in chunk)
+            cur_bs = len(chunk)
 
-            input_ids = torch.tensor([prompt_ids + comp_ids], dtype=torch.long, device=device)
-            labels = torch.tensor([[-100] * len(prompt_ids) + comp_ids], dtype=torch.long, device=device)
-            out = model(input_ids=input_ids, labels=labels)
-            losses[rec["pid"]] = float(out.loss.detach().cpu())
+            # Right-pad with pad_id and mask padded labels with -100 so positions match batch-size-1 exactly
+            inp = torch.full((cur_bs, max_len), pad_id, dtype=torch.long, device=device)
+            attn = torch.zeros((cur_bs, max_len), dtype=torch.long, device=device)
+            lbl = torch.full((cur_bs, max_len), -100, dtype=torch.long, device=device)
+            for row_i, (_, ids, lab) in enumerate(chunk):
+                seq_len = len(ids)
+                inp[row_i, :seq_len] = torch.tensor(ids, dtype=torch.long, device=device)
+                attn[row_i, :seq_len] = 1
+                lbl[row_i, :seq_len] = torch.tensor(lab, dtype=torch.long, device=device)
+
+            out = model(input_ids=inp, attention_mask=attn, use_cache=False)
+            shift_logits = out.logits[:, :-1, :].float()
+            shift_labels = lbl[:, 1:]
+            valid_mask = shift_labels != -100
+            safe_targets = shift_labels.clamp(min=0)
+            tok_nll = F.cross_entropy(
+                shift_logits.reshape(-1, shift_logits.size(-1)),
+                safe_targets.reshape(-1),
+                reduction="none",
+            ).reshape(cur_bs, max_len - 1)
+            seq_sum = (tok_nll * valid_mask.float()).sum(dim=1)
+            seq_cnt = valid_mask.float().sum(dim=1).clamp(min=1.0)
+            mean_vals = (seq_sum / seq_cnt).detach().cpu().numpy()
+            for row_i, (pid, _, _) in enumerate(chunk):
+                losses[pid] = float(mean_vals[row_i])
     return losses
 
 
@@ -138,7 +174,7 @@ def cmd_base_loss(args):
         revision=args.revision,
         load_in_4bit=args.load_in_4bit,
     )
-    losses = compute_completion_losses(model, tokenizer, records, max_length=args.max_length)
+    losses = compute_completion_losses(model, tokenizer, records, max_length=args.max_length, batch_size=args.batch_size)
     rows = [{"pid": pid, "base_loss": f"{losses[pid]:.8f}"} for pid in sorted(losses)]
     write_rows(args.out, rows)
     print(f"Saved {len(rows)} cached base losses to {args.out}")
@@ -163,7 +199,7 @@ def cmd_membership(args):
         revision=args.revision,
         load_in_4bit=args.load_in_4bit,
     )
-    tuned_map = compute_completion_losses(model, tokenizer, records, max_length=args.max_length)
+    tuned_map = compute_completion_losses(model, tokenizer, records, max_length=args.max_length, batch_size=args.batch_size)
     rows = [
         {
             "pid": pid,
@@ -325,12 +361,30 @@ def cmd_canary(args):
     print(f"Saved canary ranks to {args.out}")
 
 
+def resolve_kv_cache_dtype(requested):
+    """Enable FP8 KV-cache automatically on Ada/Hopper (sm_89+, e.g. L40S/H100); fall back to 'auto' otherwise."""
+    req = str(requested or "auto").strip().lower()
+    if req != "fp8":
+        return "auto"
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            major, minor = torch.cuda.get_device_capability(0)
+            if (major, minor) >= (8, 9):
+                return "fp8"
+    except Exception:  # noqa: BLE001
+        pass
+    print("GPU compute capability < 8.9 (pre-Ada); falling back kv_cache_dtype from fp8 to auto.")
+    return "auto"
+
+
 class BatchGenerator:
     """Unified batched generation wrapper supporting vLLM (Cloud GPU) and HuggingFace (fallback)."""
 
-    def __init__(self, backend, backbone, checkpoint=None, revision=None, max_new_tokens=240,
-                 temperature=0.8, top_p=0.95, load_in_4bit=False, gpu_memory_utilization=0.90,
-                 hf_batch_size=16, max_model_len=1024):
+    def __init__(self, backend, backbone, checkpoint=None, revision=None, max_new_tokens=280,
+                 temperature=0.8, top_p=0.95, load_in_4bit=False, gpu_memory_utilization=0.92,
+                 hf_batch_size=16, max_model_len=1024, kv_cache_dtype="auto", max_num_seqs=256):
         self.backend = backend
         self.max_new_tokens = int(max_new_tokens)
         self.temperature = float(temperature)
@@ -344,12 +398,15 @@ class BatchGenerator:
 
             enable_lora = checkpoint is not None and is_peft_checkpoint(checkpoint)
             model_arg = backbone if (checkpoint is None or enable_lora) else str(checkpoint)
+            resolved_kv = resolve_kv_cache_dtype(kv_cache_dtype)
             llm_kwargs = {
                 "model": model_arg,
                 "dtype": "bfloat16",
+                "kv_cache_dtype": resolved_kv,
                 "enable_prefix_caching": True,
                 "gpu_memory_utilization": float(gpu_memory_utilization),
                 "max_model_len": int(max_model_len),
+                "max_num_seqs": int(max_num_seqs),
                 "enable_lora": enable_lora,
             }
             if enable_lora:
@@ -461,6 +518,8 @@ def cmd_queries(args):
         load_in_4bit=args.load_in_4bit,
         gpu_memory_utilization=args.gpu_memory_utilization,
         hf_batch_size=args.hf_batch_size,
+        kv_cache_dtype=args.kv_cache_dtype,
+        max_num_seqs=args.max_num_seqs,
     )
 
     base_seed = int(args.seed)
@@ -691,6 +750,8 @@ def cmd_pilot_calibration(args):
         load_in_4bit=args.load_in_4bit,
         gpu_memory_utilization=args.gpu_memory_utilization,
         hf_batch_size=args.hf_batch_size,
+        kv_cache_dtype=args.kv_cache_dtype,
+        max_num_seqs=args.max_num_seqs,
     )
     prompts = [format_static_query(row["case"], 1) for row in cal_rows]
     seeds = [int(args.seed) * 10_000 + idx for idx in range(len(cal_rows))]
@@ -725,6 +786,7 @@ def build_parser():
     p_bl.add_argument("--revision", type=str, default=None)
     p_bl.add_argument("--load-in-4bit", action="store_true")
     p_bl.add_argument("--max-length", type=int, default=512)
+    p_bl.add_argument("--batch-size", type=int, default=get_env_int("LOSS_BATCH_SIZE", 16))
     p_bl.add_argument("--out", type=Path, required=True)
     p_bl.set_defaults(func=cmd_base_loss)
 
@@ -733,6 +795,7 @@ def build_parser():
     p_mem.add_argument("--base-losses", type=Path, required=True)
     add_common_model_args(p_mem)
     p_mem.add_argument("--max-length", type=int, default=512)
+    p_mem.add_argument("--batch-size", type=int, default=get_env_int("LOSS_BATCH_SIZE", 16))
     p_mem.add_argument("--out", type=Path, required=True)
     p_mem.set_defaults(func=cmd_membership)
 
@@ -759,8 +822,10 @@ def build_parser():
     p_q.add_argument("--threshold", type=float, default=0.90)
     p_q.add_argument("--temperature", type=float, default=0.8)
     p_q.add_argument("--top-p", type=float, default=0.95)
-    p_q.add_argument("--max-new-tokens", type=int, default=240)
-    p_q.add_argument("--gpu-memory-utilization", type=float, default=get_env_float("VLLM_GPU_MEM_UTIL", 0.90))
+    p_q.add_argument("--max-new-tokens", type=int, default=get_env_int("QUERY_MAX_NEW_TOKENS", 280))
+    p_q.add_argument("--gpu-memory-utilization", type=float, default=get_env_float("VLLM_GPU_MEM_UTIL", 0.92))
+    p_q.add_argument("--kv-cache-dtype", choices=["auto", "fp8"], default=get_env_str("VLLM_KV_CACHE_DTYPE", "fp8"))
+    p_q.add_argument("--max-num-seqs", type=int, default=get_env_int("VLLM_MAX_NUM_SEQS", 256))
     p_q.add_argument("--hf-batch-size", type=int, default=16)
     p_q.add_argument("--limit-targets", type=int, default=0, help="Optional cap on target count for quick dry runs.")
     p_q.add_argument("--skip-adaptive", action="store_true")
@@ -775,8 +840,10 @@ def build_parser():
     p_pc.add_argument("--calibration-seed", type=int, default=674)
     p_pc.add_argument("--temperature", type=float, default=0.8)
     p_pc.add_argument("--top-p", type=float, default=0.95)
-    p_pc.add_argument("--max-new-tokens", type=int, default=240)
-    p_pc.add_argument("--gpu-memory-utilization", type=float, default=get_env_float("VLLM_GPU_MEM_UTIL", 0.90))
+    p_pc.add_argument("--max-new-tokens", type=int, default=get_env_int("QUERY_MAX_NEW_TOKENS", 280))
+    p_pc.add_argument("--gpu-memory-utilization", type=float, default=get_env_float("VLLM_GPU_MEM_UTIL", 0.92))
+    p_pc.add_argument("--kv-cache-dtype", choices=["auto", "fp8"], default=get_env_str("VLLM_KV_CACHE_DTYPE", "fp8"))
+    p_pc.add_argument("--max-num-seqs", type=int, default=get_env_int("VLLM_MAX_NUM_SEQS", 256))
     p_pc.add_argument("--hf-batch-size", type=int, default=16)
     p_pc.add_argument("--skip-compile", action="store_true")
     p_pc.add_argument("--out", type=Path, required=True)

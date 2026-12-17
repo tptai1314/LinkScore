@@ -26,6 +26,9 @@
   "primary_budget": 8,
   "bootstrap": 2000,
   "plot_setting": "llama_qlora",
+  "adaptive_settings": [
+    "llama_qlora"
+  ],
   "experiment": "rq3",
   "noise": [
     0,
