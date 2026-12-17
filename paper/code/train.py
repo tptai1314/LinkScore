@@ -490,6 +490,8 @@ def main():
     seed = int(config["seed"])
     set_all_seeds(seed)
     if torch.cuda.is_available():
+        torch.cuda.init()
+        torch.cuda.set_device(device)
         torch.cuda.reset_peak_memory_stats(device)
 
     revision = resolve_revision(config.get("revision"), args.revision, strict=args.strict_revision)
