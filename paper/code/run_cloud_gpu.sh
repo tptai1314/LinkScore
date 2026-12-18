@@ -43,9 +43,14 @@ STEPS_OVERRIDE="${STEPS_OVERRIDE:-}"
 VLLM_GPU_MEM_UTIL="${VLLM_GPU_MEM_UTIL:-0.92}"
 VLLM_KV_CACHE_DTYPE="${VLLM_KV_CACHE_DTYPE:-fp8}"
 VLLM_MAX_NUM_SEQS="${VLLM_MAX_NUM_SEQS:-256}"
+VLLM_MAX_NUM_SEQS_LLAMA="${VLLM_MAX_NUM_SEQS_LLAMA:-320}"
+VLLM_MAX_NUM_SEQS_QWEN="${VLLM_MAX_NUM_SEQS_QWEN:-160}"
+VLLM_STATIC_CALL_CHUNK="${VLLM_STATIC_CALL_CHUNK:-4}"
 QUERY_MAX_NEW_TOKENS="${QUERY_MAX_NEW_TOKENS:-280}"
 LOSS_BATCH_SIZE="${LOSS_BATCH_SIZE:-16}"
 CANARY_BATCH_SIZE="${CANARY_BATCH_SIZE:-256}"
+CANARY_BATCH_SIZE_LLAMA="${CANARY_BATCH_SIZE_LLAMA:-${CANARY_BATCH_SIZE}}"
+CANARY_BATCH_SIZE_QWEN="${CANARY_BATCH_SIZE_QWEN:-128}"
 
 LLAMA_REPO="${LLAMA_MODEL_ID:-meta-llama/Llama-3.2-3B-Instruct}"
 QWEN_REPO="${QWEN_MODEL_ID:-Qwen/Qwen2.5-7B-Instruct}"
@@ -113,7 +118,7 @@ if [[ ! -f "${RUN_DIR}/calibration.csv" || ! -f "${RUN_DIR}/evaluation.json" ]];
     --backend vllm \
     --gpu-memory-utilization "${VLLM_GPU_MEM_UTIL}" \
     --kv-cache-dtype "${VLLM_KV_CACHE_DTYPE}" \
-    --max-num-seqs "${VLLM_MAX_NUM_SEQS}" \
+    --max-num-seqs "${VLLM_MAX_NUM_SEQS_LLAMA}" \
     --max-new-tokens "${QUERY_MAX_NEW_TOKENS}" \
     --out "${RUN_DIR}/calibration_notes.jsonl"
 fi
@@ -121,16 +126,21 @@ fi
 echo "=== [4/5] Training checkpoints & collecting traces (membership, canary, queries) ==="
 echo "Settings          : ${SETTINGS}"
 echo "Adaptive settings : ${ADAPTIVE_SETTINGS}"
+echo "vLLM tuning       : kv=${VLLM_KV_CACHE_DTYPE} mem=${VLLM_GPU_MEM_UTIL} llama_seqs=${VLLM_MAX_NUM_SEQS_LLAMA} qwen_seqs=${VLLM_MAX_NUM_SEQS_QWEN} call_chunk=${VLLM_STATIC_CALL_CHUNK}"
 for SETTING in ${SETTINGS}; do
   FAMILY="${SETTING%%_*}"
   if [[ "${FAMILY}" == "llama" ]]; then
     BACKBONE="${LLAMA_REPO}"
     REV="${LLAMA_REV}"
     BASE_LOSSES="${CACHE_DIR}/base_losses_llama.csv"
+    FAMILY_MAX_NUM_SEQS="${VLLM_MAX_NUM_SEQS_LLAMA}"
+    FAMILY_CANARY_BS="${CANARY_BATCH_SIZE_LLAMA}"
   else
     BACKBONE="${QWEN_REPO}"
     REV="${QWEN_REV}"
     BASE_LOSSES="${CACHE_DIR}/base_losses_qwen.csv"
+    FAMILY_MAX_NUM_SEQS="${VLLM_MAX_NUM_SEQS_QWEN}"
+    FAMILY_CANARY_BS="${CANARY_BATCH_SIZE_QWEN}"
   fi
 
   SKIP_ADAPTIVE_FLAG=(--skip-adaptive)
@@ -179,7 +189,7 @@ for SETTING in ${SETTINGS}; do
         --backbone "${BACKBONE}" \
         --checkpoint "${CKPT_DIR}" \
         --revision "${REV}" \
-        --batch-size "${CANARY_BATCH_SIZE}" \
+        --batch-size "${FAMILY_CANARY_BS}" \
         --out "${OUT_TRACE}/canary.csv"
     fi
 
@@ -192,7 +202,8 @@ for SETTING in ${SETTINGS}; do
         --backend vllm \
         --gpu-memory-utilization "${VLLM_GPU_MEM_UTIL}" \
         --kv-cache-dtype "${VLLM_KV_CACHE_DTYPE}" \
-        --max-num-seqs "${VLLM_MAX_NUM_SEQS}" \
+        --max-num-seqs "${FAMILY_MAX_NUM_SEQS}" \
+        --static-call-chunk "${VLLM_STATIC_CALL_CHUNK}" \
         --max-new-tokens "${QUERY_MAX_NEW_TOKENS}" \
         --seed "${SEED}" \
         "${SKIP_ADAPTIVE_FLAG[@]}" \

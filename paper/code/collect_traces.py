@@ -143,20 +143,18 @@ def compute_completion_losses(model, tokenizer, records, max_length=512, batch_s
                 lbl[row_i, :seq_len] = torch.tensor(lab, dtype=torch.long, device=device)
 
             out = model(input_ids=inp, attention_mask=attn, use_cache=False)
-            shift_logits = out.logits[:, :-1, :].float()
-            shift_labels = lbl[:, 1:]
-            valid_mask = shift_labels != -100
-            safe_targets = shift_labels.clamp(min=0)
-            tok_nll = F.cross_entropy(
-                shift_logits.reshape(-1, shift_logits.size(-1)),
-                safe_targets.reshape(-1),
-                reduction="none",
-            ).reshape(cur_bs, max_len - 1)
-            seq_sum = (tok_nll * valid_mask.float()).sum(dim=1)
-            seq_cnt = valid_mask.float().sum(dim=1).clamp(min=1.0)
-            mean_vals = (seq_sum / seq_cnt).detach().cpu().numpy()
-            for row_i, (pid, _, _) in enumerate(chunk):
-                losses[pid] = float(mean_vals[row_i])
+            logits = out.logits
+            for row_i, (pid, ids, _) in enumerate(chunk):
+                seq_len = len(ids)
+                row_labels = lbl[row_i, 1:seq_len]
+                valid = row_labels != -100
+                if bool(valid.any()):
+                    row_logits = logits[row_i, : seq_len - 1][valid].float()
+                    row_targets = row_labels[valid]
+                    losses[pid] = float(F.cross_entropy(row_logits, row_targets, reduction="mean").item())
+                else:
+                    losses[pid] = 0.0
+            del logits, out
     return losses
 
 
@@ -332,16 +330,25 @@ def cmd_canary(args):
                             past_key_values=kv_batch,
                             use_cache=False,
                         )
-                        # logits[:, :-1] predicts c_ids[:, 1:]
-                        shift_logits = cand_out.logits[:, :-1, :].float()
+                        # logits[:, :-1] predicts c_ids[:, 1:] (chunk FP32 CE to avoid vocab-sized VRAM spikes)
+                        cand_logits = cand_out.logits[:, :-1, :]
                         shift_targets = c_ids[:, 1:]
                         shift_mask = c_mask[:, 1:]
-                        tok_nll = F.cross_entropy(
-                            shift_logits.reshape(-1, shift_logits.size(-1)),
-                            shift_targets.reshape(-1),
-                            reduction="none",
-                        ).reshape(bs, max_cand_len - 1)
-                        total_nll = tok0_nll + (tok_nll * shift_mask.float()).sum(dim=1)
+                        cand_sum = torch.zeros(bs, dtype=torch.float32, device=device)
+                        ce_chunk = 64
+                        for sub_start in range(0, bs, ce_chunk):
+                            sub_end = min(sub_start + ce_chunk, bs)
+                            sub_logits = cand_logits[sub_start:sub_end].float()
+                            sub_targets = shift_targets[sub_start:sub_end]
+                            sub_mask = shift_mask[sub_start:sub_end].float()
+                            sub_nll = F.cross_entropy(
+                                sub_logits.reshape(-1, sub_logits.size(-1)),
+                                sub_targets.reshape(-1),
+                                reduction="none",
+                            ).reshape(sub_end - sub_start, max_cand_len - 1)
+                            cand_sum[sub_start:sub_end] = (sub_nll * sub_mask).sum(dim=1)
+                        total_nll = tok0_nll + cand_sum
+                        del cand_logits, cand_out, kv_batch, attn_mask
                     else:
                         total_nll = tok0_nll
 
@@ -528,31 +535,36 @@ def cmd_queries(args):
     registry_seeds = [int(x) for x in args.registry_seeds.split(",") if x.strip()]
 
     # Stream 1: Static nominal (retained=1, call=1..32)
+    # Chunk multiple calls per vLLM generate() to minimize pipeline tail drains while preserving exact seeds & checkpointing.
     static_texts = defaultdict(dict)  # pid -> call -> text
-    for call in range(1, static_budgets + 1):
-        pending_rows = []
+    call_chunk = max(1, int(getattr(args, "static_call_chunk", 1))) if args.backend == "vllm" else 1
+    for chunk_start in range(1, static_budgets + 1, call_chunk):
+        chunk_calls = list(range(chunk_start, min(chunk_start + call_chunk, static_budgets + 1)))
+        pending_items = []
         prompts = []
         seeds = []
-        for idx, row in enumerate(targets):
-            key = ("static", "1", "", call, row["pid"])
-            if key in done:
-                static_texts[row["pid"]][call] = done[key]
-                continue
-            pending_rows.append(row)
-            prompts.append(format_static_query(row["case"], call))
-            seeds.append(base_seed * 1_000_000 + call * 10_000 + idx)
+        for call in chunk_calls:
+            for idx, row in enumerate(targets):
+                key = ("static", "1", "", call, row["pid"])
+                if key in done:
+                    static_texts[row["pid"]][call] = done[key]
+                    continue
+                pending_items.append((call, row))
+                prompts.append(format_static_query(row["case"], call))
+                seeds.append(base_seed * 1_000_000 + call * 10_000 + idx)
 
-        if pending_rows:
+        if pending_items:
             t0 = time.perf_counter()
             texts = gen.generate(prompts, seeds)
             new_ckpt = []
-            for row, txt in zip(pending_rows, texts):
+            for (call, row), txt in zip(pending_items, texts):
                 static_texts[row["pid"]][call] = txt
                 rec = {"pid": row["pid"], "policy": "static", "retained": "1", "call": call, "text": txt, "registry_seed": ""}
                 done[("static", "1", "", call, row["pid"])] = txt
                 new_ckpt.append(rec)
             append_query_checkpoint(ckpt_path, new_ckpt)
-            print(f"[static retained=1 call={call:02d}/{static_budgets}] generated {len(pending_rows)} in {time.perf_counter() - t0:.1f}s")
+            call_label = f"{chunk_calls[0]:02d}" if len(chunk_calls) == 1 else f"{chunk_calls[0]:02d}-{chunk_calls[-1]:02d}"
+            print(f"[static retained=1 call={call_label}/{static_budgets}] generated {len(pending_items)} in {time.perf_counter() - t0:.1f}s")
 
     # Stream 2: RQ3 Partial static (retained in {0.25, 0.50, 0.75}, call=1..8)
     # Strictly reuses calls 1..8 of static nominal since static prompts are registry-independent.
@@ -567,9 +579,10 @@ def cmd_queries(args):
                 "text": static_texts[row["pid"]][call],
                 "registry_seed": "",
             })
+    partial_static_calls = min(8, static_budgets)
     for cov in partial_coverages:
         cov_str = f"{cov:g}"
-        for call in range(1, 9):
+        for call in range(1, partial_static_calls + 1):
             for row in targets:
                 all_rows.append({
                     "pid": row["pid"],
@@ -826,6 +839,7 @@ def build_parser():
     p_q.add_argument("--gpu-memory-utilization", type=float, default=get_env_float("VLLM_GPU_MEM_UTIL", 0.92))
     p_q.add_argument("--kv-cache-dtype", choices=["auto", "fp8"], default=get_env_str("VLLM_KV_CACHE_DTYPE", "fp8"))
     p_q.add_argument("--max-num-seqs", type=int, default=get_env_int("VLLM_MAX_NUM_SEQS", 256))
+    p_q.add_argument("--static-call-chunk", type=int, default=get_env_int("VLLM_STATIC_CALL_CHUNK", 4))
     p_q.add_argument("--hf-batch-size", type=int, default=16)
     p_q.add_argument("--limit-targets", type=int, default=0, help="Optional cap on target count for quick dry runs.")
     p_q.add_argument("--skip-adaptive", action="store_true")

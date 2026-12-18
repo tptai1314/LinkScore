@@ -415,20 +415,20 @@ def evaluate_utility_perplexity(model, tokenizer, utility_path, max_length, devi
                 lbl[i, :s] = torch.tensor(ex["labels"], dtype=torch.long, device=device)
 
             out = model(input_ids=inp, attention_mask=attn, use_cache=False)
-            shift_logits = out.logits[:, :-1, :].float()
-            shift_labels = lbl[:, 1:]
-            valid_mask = shift_labels != -100
-            tok_nll = F.cross_entropy(
-                shift_logits.reshape(-1, shift_logits.size(-1)),
-                shift_labels.clamp(min=0).reshape(-1),
-                reduction="none",
-            ).reshape(cur_bs, max_len - 1)
-            seq_sum = (tok_nll * valid_mask.float()).sum(dim=1).detach().cpu().numpy()
-            seq_cnt = valid_mask.float().sum(dim=1).clamp(min=1.0).detach().cpu().numpy()
-            for s_val, c_val in zip(seq_sum, seq_cnt):
-                total_nll += float(s_val)
-                total_tokens += int(c_val)
-                per_case_nll.append(float(s_val / c_val))
+            logits = out.logits
+            for i, ex in enumerate(chunk):
+                s = len(ex["input_ids"])
+                row_labels = lbl[i, 1:s]
+                valid = row_labels != -100
+                c_val = int(valid.sum().item())
+                if c_val > 0:
+                    row_logits = logits[i, : s - 1][valid].float()
+                    row_targets = row_labels[valid]
+                    s_val = float(F.cross_entropy(row_logits, row_targets, reduction="sum").item())
+                    total_nll += s_val
+                    total_tokens += c_val
+                    per_case_nll.append(s_val / c_val)
+            del logits, out
 
     mean_nll = total_nll / max(total_tokens, 1)
     ppl = math.exp(min(mean_nll, 50.0))
