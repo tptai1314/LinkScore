@@ -230,25 +230,164 @@ def expand_kv_cache(past_key_values, batch_size):
             pairs = [past_key_values[i] for i in range(len(past_key_values))]
         for layer_idx, (k, v) in enumerate(pairs):
             cache.update(
-                k.expand(batch_size, -1, -1, -1).contiguous(),
-                v.expand(batch_size, -1, -1, -1).contiguous(),
+                k.expand(batch_size, -1, -1, -1),
+                v.expand(batch_size, -1, -1, -1),
                 layer_idx,
             )
         return cache
 
     return tuple(
         (
-            k.expand(batch_size, -1, -1, -1).contiguous(),
-            v.expand(batch_size, -1, -1, -1).contiguous(),
+            k.expand(batch_size, -1, -1, -1),
+            v.expand(batch_size, -1, -1, -1),
         )
         for (k, v) in past_key_values
     )
 
 
-def cmd_canary(args):
-    """Score all 4,096 SCxxxx candidates per canary patient using prefix KV-caching."""
+def build_canary_trie_plan(cand_token_lists):
+    """Compress candidate token sequences into maximal proper-prefix paths for exact KV-cache scoring."""
+    if not cand_token_lists or any(len(toks) == 0 for toks in cand_token_lists):
+        raise ValueError("All canary candidates must tokenize to at least one token.")
+
+    first_tokens = [int(toks[0]) for toks in cand_token_lists]
+    lengths = np.array([len(toks) for toks in cand_token_lists], dtype=np.float64)
+
+    transitions = defaultdict(list)
+    for cand_idx, toks in enumerate(cand_token_lists):
+        for depth in range(1, len(toks)):
+            transitions[tuple(toks[:depth])].append((cand_idx, int(toks[depth])))
+
+    # Build a prefix trie over all proper prefixes so every prefix lies on at least one leaf path
+    root = {}
+    for pref in transitions:
+        node = root
+        for tok in pref:
+            node = node.setdefault(tok, {})
+
+    paths = []
+
+    def _collect_leaves(node, acc):
+        if not node:
+            if acc:
+                paths.append(tuple(acc))
+            return
+        for tok in sorted(node):
+            acc.append(tok)
+            _collect_leaves(node[tok], acc)
+            acc.pop()
+
+    _collect_leaves(root, [])
+    paths.sort(key=lambda p: (len(p), p))
+
+    remaining = dict(transitions)
+    path_nodes = [[] for _ in range(len(paths))]
+    total_nodes = 0
+    for path_idx, path in enumerate(paths):
+        for pos in range(len(path)):
+            pref = path[: pos + 1]
+            if pref in remaining:
+                path_nodes[path_idx].append((pos, remaining.pop(pref)))
+                total_nodes += 1
+
+    if remaining:
+        raise RuntimeError(f"Unassigned canary trie prefixes remaining: {len(remaining)}")
+
+    return {
+        "first_tokens": first_tokens,
+        "lengths": lengths,
+        "paths": paths,
+        "path_nodes": path_nodes,
+        "n_candidates": len(cand_token_lists),
+        "n_nodes": total_nodes,
+        "max_cand_len": int(lengths.max()),
+    }
+
+
+def score_canary_candidates_with_trie(model, prefix_ids, trie_plan, pad_id, batch_size, device):
+    """Compute exact mean target-token NLL for every candidate using shared prefix-trie KV-caching."""
     import torch
     import torch.nn.functional as F
+
+    prefix_tensor = torch.tensor([prefix_ids], dtype=torch.long, device=device)
+    prefix_out = model(input_ids=prefix_tensor, use_cache=True)
+    first_logprobs = F.log_softmax(prefix_out.logits[0, -1, :].float(), dim=-1)
+    prefix_kv = prefix_out.past_key_values
+    prefix_len = prefix_tensor.shape[1]
+
+    first_tok_t = torch.tensor(trie_plan["first_tokens"], dtype=torch.long, device=device)
+    total_nll = (-first_logprobs[first_tok_t]).detach().cpu().numpy().astype(np.float64)
+    del prefix_out, first_logprobs, first_tok_t
+
+    paths = trie_plan["paths"]
+    path_nodes = trie_plan["path_nodes"]
+    bs_limit = max(1, int(batch_size))
+
+    for start in range(0, len(paths), bs_limit):
+        end = min(start + bs_limit, len(paths))
+        bs = end - start
+        batch_paths = paths[start:end]
+        max_p_len = max(len(p) for p in batch_paths)
+
+        p_ids = torch.full((bs, max_p_len), pad_id, dtype=torch.long, device=device)
+        p_mask = torch.zeros((bs, max_p_len), dtype=torch.long, device=device)
+        for row_i, path in enumerate(batch_paths):
+            plen = len(path)
+            p_ids[row_i, :plen] = torch.tensor(path, dtype=torch.long, device=device)
+            p_mask[row_i, :plen] = 1
+
+        kv_batch = expand_kv_cache(prefix_kv, bs)
+        attn_mask = torch.cat(
+            [torch.ones((bs, prefix_len), dtype=torch.long, device=device), p_mask],
+            dim=1,
+        )
+        cand_out = model(
+            input_ids=p_ids,
+            attention_mask=attn_mask,
+            past_key_values=kv_batch,
+            use_cache=False,
+        )
+
+        # Gather only the active trie nodes in this batch for a single compact FP32 log_softmax
+        row_indices = []
+        pos_indices = []
+        node_edges = []
+        for row_i, path_idx in enumerate(range(start, end)):
+            for pos, edges in path_nodes[path_idx]:
+                row_indices.append(row_i)
+                pos_indices.append(pos)
+                node_edges.append(edges)
+
+        if row_indices:
+            row_t = torch.tensor(row_indices, dtype=torch.long, device=device)
+            pos_t = torch.tensor(pos_indices, dtype=torch.long, device=device)
+            node_logits = cand_out.logits[row_t, pos_t, :].float()
+            node_lp = F.log_softmax(node_logits, dim=-1)
+
+            gather_nodes = []
+            gather_toks = []
+            gather_cands = []
+            for slot, edges in enumerate(node_edges):
+                for cand_idx, next_tok in edges:
+                    gather_nodes.append(slot)
+                    gather_toks.append(next_tok)
+                    gather_cands.append(cand_idx)
+
+            gn_t = torch.tensor(gather_nodes, dtype=torch.long, device=device)
+            gt_t = torch.tensor(gather_toks, dtype=torch.long, device=device)
+            edge_nll = (-node_lp[gn_t, gt_t]).detach().cpu().numpy()
+            np.add.at(total_nll, gather_cands, edge_nll)
+            del node_logits, node_lp, row_t, pos_t, gn_t, gt_t
+
+        del cand_out, kv_batch, attn_mask, p_ids, p_mask
+
+    del prefix_kv
+    return total_nll / trie_plan["lengths"]
+
+
+def cmd_canary(args):
+    """Score all 4,096 SCxxxx candidates per canary patient using exact prefix-trie KV-caching."""
+    import torch
     from tqdm import tqdm
 
     patients = load_cohort(args.cohort)
@@ -269,18 +408,16 @@ def cmd_canary(args):
 
     candidates = [f"SC{i:04}" for i in range(4096)]
     cand_token_lists = [tokenizer.encode(c, add_special_tokens=False) for c in candidates]
-    max_cand_len = max(len(t) for t in cand_token_lists)
-
-    # Pre-build padded candidate tensor [4096, max_cand_len] & valid mask
-    cand_ids_all = torch.full((len(candidates), max_cand_len), pad_id, dtype=torch.long)
-    cand_mask_all = torch.zeros((len(candidates), max_cand_len), dtype=torch.bool)
-    for idx, toks in enumerate(cand_token_lists):
-        cand_ids_all[idx, : len(toks)] = torch.tensor(toks, dtype=torch.long)
-        cand_mask_all[idx, : len(toks)] = True
+    trie_plan = build_canary_trie_plan(cand_token_lists)
+    max_cand_len = trie_plan["max_cand_len"]
 
     losses_csv = Path(args.losses_out) if args.losses_out else Path(args.out).with_name("canary_losses.csv")
     losses_csv.parent.mkdir(parents=True, exist_ok=True)
     batch_size = int(args.batch_size)
+    print(
+        f"Canary prefix trie: {len(candidates)} candidates -> {len(trie_plan['paths'])} unique prefix paths "
+        f"({trie_plan['n_nodes']} trie nodes, max_len={max_cand_len}), batch_size={batch_size}"
+    )
     t0 = time.perf_counter()
 
     with losses_csv.open("w", encoding="utf-8", newline="") as handle:
@@ -299,68 +436,20 @@ def cmd_canary(args):
                 if len(prefix_ids) > args.max_length - max_cand_len:
                     prefix_ids = prefix_ids[-(args.max_length - max_cand_len) :]
 
-                prefix_tensor = torch.tensor([prefix_ids], dtype=torch.long, device=device)
-                prefix_out = model(input_ids=prefix_tensor, use_cache=True)
-                first_tok_logprobs = F.log_softmax(prefix_out.logits[0, -1, :].float(), dim=-1)
-                prefix_kv = prefix_out.past_key_values
-                prefix_len = prefix_tensor.shape[1]
-
-                for start in range(0, len(candidates), batch_size):
-                    end = min(start + batch_size, len(candidates))
-                    bs = end - start
-                    c_ids = cand_ids_all[start:end].to(device)
-                    c_mask = cand_mask_all[start:end].to(device)
-
-                    # Score token 0 directly from cached prefix final logit
-                    tok0_nll = -first_tok_logprobs[c_ids[:, 0]]  # [bs]
-
-                    if max_cand_len > 1:
-                        # Single forward pass over candidate tokens using expanded prefix KV-cache
-                        kv_batch = expand_kv_cache(prefix_kv, bs)
-                        attn_mask = torch.cat(
-                            [
-                                torch.ones((bs, prefix_len), dtype=torch.long, device=device),
-                                c_mask.long(),
-                            ],
-                            dim=1,
-                        )
-                        cand_out = model(
-                            input_ids=c_ids,
-                            attention_mask=attn_mask,
-                            past_key_values=kv_batch,
-                            use_cache=False,
-                        )
-                        # logits[:, :-1] predicts c_ids[:, 1:] (chunk FP32 CE to avoid vocab-sized VRAM spikes)
-                        cand_logits = cand_out.logits[:, :-1, :]
-                        shift_targets = c_ids[:, 1:]
-                        shift_mask = c_mask[:, 1:]
-                        cand_sum = torch.zeros(bs, dtype=torch.float32, device=device)
-                        ce_chunk = 64
-                        for sub_start in range(0, bs, ce_chunk):
-                            sub_end = min(sub_start + ce_chunk, bs)
-                            sub_logits = cand_logits[sub_start:sub_end].float()
-                            sub_targets = shift_targets[sub_start:sub_end]
-                            sub_mask = shift_mask[sub_start:sub_end].float()
-                            sub_nll = F.cross_entropy(
-                                sub_logits.reshape(-1, sub_logits.size(-1)),
-                                sub_targets.reshape(-1),
-                                reduction="none",
-                            ).reshape(sub_end - sub_start, max_cand_len - 1)
-                            cand_sum[sub_start:sub_end] = (sub_nll * sub_mask).sum(dim=1)
-                        total_nll = tok0_nll + cand_sum
-                        del cand_logits, cand_out, kv_batch, attn_mask
-                    else:
-                        total_nll = tok0_nll
-
-                    lengths = c_mask.float().sum(dim=1).clamp(min=1.0)
-                    mean_nll = (total_nll / lengths).detach().cpu().numpy()
-
-                    for offset, loss_val in enumerate(mean_nll):
-                        writer.writerow({
-                            "pid": rec["pid"],
-                            "candidate": candidates[start + offset],
-                            "mean_target_loss": f"{float(loss_val):.8f}",
-                        })
+                mean_nll = score_canary_candidates_with_trie(
+                    model=model,
+                    prefix_ids=prefix_ids,
+                    trie_plan=trie_plan,
+                    pad_id=pad_id,
+                    batch_size=batch_size,
+                    device=device,
+                )
+                for cand_str, loss_val in zip(candidates, mean_nll):
+                    writer.writerow({
+                        "pid": rec["pid"],
+                        "candidate": cand_str,
+                        "mean_target_loss": f"{float(loss_val):.8f}",
+                    })
 
     elapsed = time.perf_counter() - t0
     print(f"Wrote raw canary losses to {losses_csv} in {elapsed:.1f}s. Computing conservative ranks...")

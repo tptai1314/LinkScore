@@ -165,38 +165,32 @@ def test_canary_kv_cache_exactness():
     model = GPT2LMHeadModel(cfg).eval()
 
     prefix_ids = [1, 5, 12, 19, 7, 33, 4]
+    # Include shared prefixes, variable lengths, single-token candidates, and SC-like prefix trees
     cand_list = [
         [10, 20, 30, 40],
-        [11, 21, 31],
+        [10, 20, 30, 41],
+        [10, 20, 31],
+        [10, 20],
+        [10],
+        [11, 21, 31, 42, 50],
+        [11, 21, 31, 42, 51],
         [15, 25, 35, 45],
         [6, 7],
     ]
     pad_id = 0
-    max_cand = max(len(c) for c in cand_list)
-    bs = len(cand_list)
-
-    c_ids = torch.full((bs, max_cand), pad_id, dtype=torch.long)
-    c_mask = torch.zeros((bs, max_cand), dtype=torch.bool)
-    for i, toks in enumerate(cand_list):
-        c_ids[i, : len(toks)] = torch.tensor(toks, dtype=torch.long)
-        c_mask[i, : len(toks)] = True
+    trie_plan = collect_traces.build_canary_trie_plan(cand_list)
+    assert len(trie_plan["paths"]) < len(cand_list), "Prefix trie must compress shared prefixes"
 
     with torch.no_grad():
-        # 1. Fast KV-cache path (exact logic from collect_traces.py cmd_canary)
-        prefix_tensor = torch.tensor([prefix_ids], dtype=torch.long)
-        prefix_out = model(input_ids=prefix_tensor, use_cache=True)
-        first_logprobs = F.log_softmax(prefix_out.logits[0, -1, :].float(), dim=-1)
-        tok0_nll = -first_logprobs[c_ids[:, 0]]
-        kv_batch = collect_traces.expand_kv_cache(prefix_out.past_key_values, bs)
-        attn_mask = torch.cat([torch.ones((bs, len(prefix_ids)), dtype=torch.long), c_mask.long()], dim=1)
-        cand_out = model(input_ids=c_ids, attention_mask=attn_mask, past_key_values=kv_batch, use_cache=False)
-        shift_logits = cand_out.logits[:, :-1, :].float()
-        tok_nll = F.cross_entropy(
-            shift_logits.reshape(-1, shift_logits.size(-1)),
-            c_ids[:, 1:].reshape(-1),
-            reduction="none",
-        ).reshape(bs, max_cand - 1)
-        fast_mean = ((tok0_nll + (tok_nll * c_mask[:, 1:].float()).sum(dim=1)) / c_mask.float().sum(dim=1)).numpy()
+        # 1. Fast prefix-trie KV-cache path (exact logic from collect_traces.py cmd_canary)
+        fast_mean = collect_traces.score_canary_candidates_with_trie(
+            model=model,
+            prefix_ids=prefix_ids,
+            trie_plan=trie_plan,
+            pad_id=pad_id,
+            batch_size=2,
+            device=torch.device("cpu"),
+        )
 
         # 2. Naive full-sequence ground truth path
         naive_mean = []
@@ -208,7 +202,7 @@ def test_canary_kv_cache_exactness():
         naive_mean = np.array(naive_mean)
 
     max_err = float(np.max(np.abs(fast_mean - naive_mean)))
-    assert max_err < 1e-4, f"KV-cache canary mismatch! fast={fast_mean}, naive={naive_mean}, max_err={max_err}"
+    assert max_err < 1e-4, f"KV-cache canary trie mismatch! fast={fast_mean}, naive={naive_mean}, max_err={max_err}"
 
     # Verify batched compute_completion_losses matches batch_size=1 to < 1e-4
     sample_recs = [
