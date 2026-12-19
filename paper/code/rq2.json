@@ -25,7 +25,7 @@
   "nominal_coverage": 0.9,
   "primary_budget": 8,
   "bootstrap": 2000,
-  "plot_setting": "llama_qlora",
+  "plot_setting": "llama_full",
   "rq2_settings": [
     "llama_full",
     "llama_qlora"

@@ -41,7 +41,7 @@ VARIANT="${VARIANT:-${LINKSCORE_VARIANT:-with_phi}}"
 SETTINGS="${SETTINGS:-${LINKSCORE_SETTINGS:-llama_full llama_qlora llama_dp1 llama_dp8 qwen_qlora}}"
 # Plan B: run full q=1..32 on highest-risk RQ2 settings; q=1..8 (primary_budget) on remaining settings
 RQ2_SETTINGS="${RQ2_SETTINGS:-${LINKSCORE_RQ2_SETTINGS:-llama_full llama_qlora}}"
-ADAPTIVE_SETTINGS="${ADAPTIVE_SETTINGS:-${LINKSCORE_ADAPTIVE_SETTINGS:-llama_qlora}}"
+ADAPTIVE_SETTINGS="${ADAPTIVE_SETTINGS:-${LINKSCORE_ADAPTIVE_SETTINGS:-llama_full}}"
 LINKSCORE_THRESHOLD="${LINKSCORE_THRESHOLD:-0.75}"
 SEEDS="${SEEDS:-${LINKSCORE_SEEDS:-17 31 53}}"
 STEPS_OVERRIDE="${STEPS_OVERRIDE:-}"

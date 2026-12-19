@@ -27,7 +27,7 @@ def parse_dup_tiers(spec):
     return tiers
 
 
-def plan(cohort, notes, config, output, duplication_schedule="1", allow_partial=False, epochs=6):
+def plan(cohort, notes, config, output, duplication_schedule="1", allow_partial=False, epochs=8):
     patients = load_cohort(cohort)
     patient = unique_map(patients, "case")
     req_path = Path(cohort) / "note_requests.jsonl"
@@ -184,7 +184,7 @@ def plan(cohort, notes, config, output, duplication_schedule="1", allow_partial=
                 target_effective_batch=32,
                 epochs=int(epochs),
                 steps=total_steps,
-                learning_rate=6e-5 if method == "full" else 3e-4,
+                learning_rate=1e-4 if method == "full" else (5e-4 if method == "qlora" else 3e-4),
                 epsilon=epsilon,
                 delta=1e-6 if epsilon else None,
                 clipping_norm=1.0 if epsilon else None,
@@ -231,8 +231,8 @@ if __name__ == "__main__":
     p.add_argument(
         "--epochs",
         type=int,
-        default=6,
-        help="Number of full passes over train.jsonl (default 6 -> 942 steps at eff_batch=32).",
+        default=8,
+        help="Number of full passes over train.jsonl (default 8 -> 1256 steps at eff_batch=32).",
     )
     p.add_argument(
         "--allow-partial",

@@ -25,9 +25,9 @@
   "nominal_coverage": 0.9,
   "primary_budget": 8,
   "bootstrap": 2000,
-  "plot_setting": "llama_qlora",
+  "plot_setting": "llama_full",
   "adaptive_settings": [
-    "llama_qlora"
+    "llama_full"
   ],
   "experiment": "rq3",
   "noise": [
