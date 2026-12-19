@@ -200,11 +200,13 @@ def calibrate_dp_noise(target_epsilon, target_delta, sample_rate, steps):
     return sigma
 
 
-def train_non_dp(model, examples, config, optimizer, scheduler, seed, device):
+def train_non_dp(model, examples, config, optimizer, scheduler, seed, device, pad_id=0):
     import torch
+    import torch.nn.functional as F
 
     steps = int(config["steps"])
     eff_batch = int(config.get("target_effective_batch", 32))
+    microbatch = max(1, min(int(config.get("microbatch", 1)), eff_batch))
     rng = random.Random(seed)
     n = len(examples)
     order = list(range(n))
@@ -219,23 +221,57 @@ def train_non_dp(model, examples, config, optimizer, scheduler, seed, device):
     for step in range(1, steps + 1):
         optimizer.zero_grad(set_to_none=True)
         loss_sum = 0.0
+        batch_examples = []
         for _ in range(eff_batch):
             if cursor >= n:
                 rng.shuffle(order)
                 cursor = 0
-            ex = examples[order[cursor]]
+            batch_examples.append(examples[order[cursor]])
             cursor += 1
 
-            input_ids = torch.tensor([ex["input_ids"]], dtype=torch.long, device=device)
-            labels = torch.tensor([ex["labels"]], dtype=torch.long, device=device)
-            out = model(input_ids=input_ids, labels=labels)
-            loss = out.loss / float(eff_batch)
-            loss_val = float(out.loss.detach().cpu())
-            if not math.isfinite(loss_val):
-                raise RuntimeError(f"Non-finite training loss ({loss_val}) at step {step} on {ex['case']}")
-            loss.backward()
-            loss_sum += loss_val
-            total_tokens += len(ex["input_ids"])
+        if microbatch == 1:
+            for ex in batch_examples:
+                input_ids = torch.tensor([ex["input_ids"]], dtype=torch.long, device=device)
+                labels = torch.tensor([ex["labels"]], dtype=torch.long, device=device)
+                out = model(input_ids=input_ids, labels=labels)
+                loss = out.loss / float(eff_batch)
+                loss_val = float(out.loss.detach().cpu())
+                if not math.isfinite(loss_val):
+                    raise RuntimeError(f"Non-finite training loss ({loss_val}) at step {step} on {ex['case']}")
+                loss.backward()
+                loss_sum += loss_val
+                total_tokens += len(ex["input_ids"])
+        else:
+            for mb_start in range(0, eff_batch, microbatch):
+                mb = batch_examples[mb_start : mb_start + microbatch]
+                cur_bs = len(mb)
+                max_len = max(len(ex["input_ids"]) for ex in mb)
+                inp = torch.full((cur_bs, max_len), pad_id, dtype=torch.long, device=device)
+                attn = torch.zeros((cur_bs, max_len), dtype=torch.long, device=device)
+                lbl = torch.full((cur_bs, max_len), -100, dtype=torch.long, device=device)
+                for r_i, ex in enumerate(mb):
+                    s = len(ex["input_ids"])
+                    inp[r_i, :s] = torch.tensor(ex["input_ids"], dtype=torch.long, device=device)
+                    attn[r_i, :s] = 1
+                    lbl[r_i, :s] = torch.tensor(ex["labels"], dtype=torch.long, device=device)
+                    total_tokens += s
+
+                out = model(input_ids=inp, attention_mask=attn, use_cache=False)
+                logits = out.logits
+                # Exact equal-weight per-patient mean loss (mathematically identical to microbatch=1)
+                mb_loss = None
+                for r_i, ex in enumerate(mb):
+                    s = len(ex["input_ids"])
+                    row_lbl = lbl[r_i, 1:s]
+                    valid = row_lbl != -100
+                    row_l = F.cross_entropy(logits[r_i, : s - 1][valid].float(), row_lbl[valid], reduction="mean")
+                    loss_val = float(row_l.detach().cpu())
+                    if not math.isfinite(loss_val):
+                        raise RuntimeError(f"Non-finite training loss ({loss_val}) at step {step} on {ex['case']}")
+                    loss_sum += loss_val
+                    mb_loss = row_l if mb_loss is None else (mb_loss + row_l)
+                (mb_loss / float(eff_batch)).backward()
+                del logits, out, mb_loss, inp, attn, lbl
 
         torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], max_norm=1.0)
         optimizer.step()
@@ -245,11 +281,15 @@ def train_non_dp(model, examples, config, optimizer, scheduler, seed, device):
         step_losses.append(round(mean_loss, 5))
         if step == 1 or step % 10 == 0 or step == steps:
             elapsed = time.perf_counter() - t0
-            print(f"[step {step:03d}/{steps:03d}] loss={mean_loss:.4f} lr={scheduler.get_last_lr()[0]:.2e} elapsed={elapsed:.1f}s")
+            print(
+                f"[step {step:03d}/{steps:03d}] loss={mean_loss:.4f} lr={scheduler.get_last_lr()[0]:.2e} elapsed={elapsed:.1f}s",
+                flush=True,
+            )
 
     elapsed = time.perf_counter() - t0
     return {
         "steps": steps,
+        "microbatch": microbatch,
         "step_losses": step_losses,
         "final_loss": step_losses[-1] if step_losses else None,
         "total_tokens_processed": total_tokens,
@@ -353,7 +393,8 @@ def train_dp_lora(model, examples, config, optimizer, scheduler, seed, device):
             elapsed = time.perf_counter() - t0
             print(
                 f"[DP step {step:03d}/{steps:03d}] lot={lot_size:2d} loss={mean_loss:.4f} "
-                f"clip_frac={clip_fracs[-1]:.2f} eps={eps_now:.3f} elapsed={elapsed:.1f}s"
+                f"clip_frac={clip_fracs[-1]:.2f} eps={eps_now:.3f} elapsed={elapsed:.1f}s",
+                flush=True,
             )
 
     elapsed = time.perf_counter() - t0
@@ -536,10 +577,11 @@ def main():
     optimizer = build_optimizer(model, config)
     scheduler = build_lr_scheduler(optimizer, int(config["steps"]))
 
+    pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
     if config["method"] == "dp-lora":
         train_stats = train_dp_lora(model, examples, config, optimizer, scheduler, seed, device)
     else:
-        train_stats = train_non_dp(model, examples, config, optimizer, scheduler, seed, device)
+        train_stats = train_non_dp(model, examples, config, optimizer, scheduler, seed, device, pad_id=pad_id)
 
     peak_vram_gb = round(torch.cuda.max_memory_allocated(device) / (1024**3), 3) if torch.cuda.is_available() else 0.0
     gpu_name = torch.cuda.get_device_name(device) if torch.cuda.is_available() else "cpu"

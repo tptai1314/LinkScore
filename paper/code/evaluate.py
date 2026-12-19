@@ -240,6 +240,8 @@ def run(cohort, config, out):
     settings = config["main"] + config["replication"]
     targets = train + absent
     experiment = config["experiment"]
+    if experiment == "rq2":
+        settings = list(config.get("rq2_settings", settings))
     conditions = [(1.0, nominal, primary_h, "static", (), False)]
     if experiment == "rq3":
         adaptive_settings = set(config.get("adaptive_settings", settings))
@@ -377,8 +379,11 @@ def main():
     parser.add_argument("--cohort", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--main-only", action="store_true", help="Evaluate main settings only (skip replication).")
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
+    if args.main_only:
+        config["replication"] = []
     out = args.out.resolve()
     paper_results = (Path(__file__).resolve().parent.parent / "results").resolve()
     if out == paper_results and json.loads((args.cohort / "evaluation.json").read_text())["fixture"]:

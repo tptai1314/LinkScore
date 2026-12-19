@@ -20,7 +20,7 @@
     29,
     47
   ],
-  "threshold": 0.9,
+  "threshold": 0.75,
   "nominal_noise": 0.1,
   "nominal_coverage": 0.9,
   "primary_budget": 8,

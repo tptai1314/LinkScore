@@ -27,7 +27,7 @@ def parse_dup_tiers(spec):
     return tiers
 
 
-def plan(cohort, notes, config, output, duplication_schedule="1", allow_partial=False):
+def plan(cohort, notes, config, output, duplication_schedule="1", allow_partial=False, epochs=6):
     patients = load_cohort(cohort)
     patient = unique_map(patients, "case")
     req_path = Path(cohort) / "note_requests.jsonl"
@@ -152,15 +152,22 @@ def plan(cohort, notes, config, output, duplication_schedule="1", allow_partial=
 
     sha_with_phi = split_hashes["with_phi"]["train.jsonl"]
     sha_no_phi = split_hashes["no_phi"]["train.jsonl"]
+    revs_path = output / "model_revisions.json"
+    pinned_revs = json.loads(revs_path.read_text(encoding="utf-8")) if revs_path.is_file() else {}
+    n_train = max(1, split_counts.get("train", 5000))
+    steps_per_epoch = (n_train + 31) // 32
+    total_steps = int(epochs) * steps_per_epoch
+
     run_manifests = []
     for setting in config["main"] + config["replication"]:
         family, method = setting.split("_")
         epsilon = {"dp1": 1, "dp8": 8}.get(method)
+        rev = pinned_revs.get(family, {}).get("sha", CHECKPOINT_REVISION)
         for seed in config["seed"]:
             tuning = dict(
                 setting=setting,
                 backbone=MODEL_IDS[family],
-                revision=CHECKPOINT_REVISION,
+                revision=rev,
                 role="train",
                 training_sha256=sha_with_phi,
                 training_no_phi_sha256=sha_no_phi,
@@ -173,10 +180,11 @@ def plan(cohort, notes, config, output, duplication_schedule="1", allow_partial=
                 adapter_alpha=32,
                 target_modules=["q_proj", "k_proj", "v_proj", "o_proj"],
                 length=512,
-                microbatch=1,
+                microbatch=4 if method == "qlora" else 1,
                 target_effective_batch=32,
-                steps=157,
-                learning_rate=2e-5 if method == "full" else 2e-4,
+                epochs=int(epochs),
+                steps=total_steps,
+                learning_rate=6e-5 if method == "full" else 3e-4,
                 epsilon=epsilon,
                 delta=1e-6 if epsilon else None,
                 clipping_norm=1.0 if epsilon else None,
@@ -221,6 +229,12 @@ if __name__ == "__main__":
         help="Comma-separated canary repetition tiers (default '1'; e.g. '1,2,5,10').",
     )
     p.add_argument(
+        "--epochs",
+        type=int,
+        default=6,
+        help="Number of full passes over train.jsonl (default 6 -> 942 steps at eff_batch=32).",
+    )
+    p.add_argument(
         "--allow-partial",
         action="store_true",
         help="Allow testing training_plan.py on a partial note subset (e.g. 300 test notes).",
@@ -233,4 +247,5 @@ if __name__ == "__main__":
         a.out,
         duplication_schedule=a.duplication_schedule,
         allow_partial=a.allow_partial,
+        epochs=a.epochs,
     )

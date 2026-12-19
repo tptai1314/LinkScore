@@ -13,6 +13,7 @@
 #   bash paper/code/run_cloud_gpu.sh 2>&1 | tee run_gpu.log
 
 set -euo pipefail
+export PYTHONUNBUFFERED=1
 
 # Auto-load repository .env (CRLF-safe if copied from Windows)
 if [[ -f ".env" ]]; then
@@ -36,8 +37,12 @@ fi
 
 RUN_DIR="${1:-${LINKSCORE_RUN_DIR:-runs/run1}}"
 VARIANT="${VARIANT:-${LINKSCORE_VARIANT:-with_phi}}"
-SETTINGS="${SETTINGS:-${LINKSCORE_SETTINGS:-llama_full llama_qlora llama_dp1 llama_dp8 qwen_qlora qwen_dp1 qwen_dp8}}"
+# Default to the 15 main checkpoints first; run replication later with SETTINGS="qwen_dp1 qwen_dp8"
+SETTINGS="${SETTINGS:-${LINKSCORE_SETTINGS:-llama_full llama_qlora llama_dp1 llama_dp8 qwen_qlora}}"
+# Plan B: run full q=1..32 on highest-risk RQ2 settings; q=1..8 (primary_budget) on remaining settings
+RQ2_SETTINGS="${RQ2_SETTINGS:-${LINKSCORE_RQ2_SETTINGS:-llama_full llama_qlora}}"
 ADAPTIVE_SETTINGS="${ADAPTIVE_SETTINGS:-${LINKSCORE_ADAPTIVE_SETTINGS:-llama_qlora}}"
+LINKSCORE_THRESHOLD="${LINKSCORE_THRESHOLD:-0.75}"
 SEEDS="${SEEDS:-${LINKSCORE_SEEDS:-17 31 53}}"
 STEPS_OVERRIDE="${STEPS_OVERRIDE:-}"
 VLLM_GPU_MEM_UTIL="${VLLM_GPU_MEM_UTIL:-0.92}"
@@ -97,35 +102,18 @@ if [[ ! -f "${CACHE_DIR}/base_losses_qwen.csv" ]]; then
     --out "${CACHE_DIR}/base_losses_qwen.csv"
 fi
 
-echo "=== [3/5] Training pilot model & compiling Fellegi-Sunter calibration ==="
-PILOT_CKPT="${CKPT_ROOT}/pilot_qlora"
-if [[ ! -f "${PILOT_CKPT}/train_log.json" ]]; then
-  python paper/code/train.py \
-    --pilot \
-    --data-dir "${DATA_DIR}" \
-    --backbone "${LLAMA_REPO}" \
-    --revision "${LLAMA_REV}" \
-    --seed 17 \
-    --steps "${STEPS_OVERRIDE:-32}" \
-    --out "${PILOT_CKPT}"
-fi
+echo "=== [3/5] Compiling Fellegi-Sunter calibration on disjoint calibration.jsonl ==="
 if [[ ! -f "${RUN_DIR}/calibration.csv" || ! -f "${RUN_DIR}/evaluation.json" ]]; then
-  python paper/code/collect_traces.py pilot-calibration \
+  python paper/code/prepare_calibration.py \
     --cohort "${RUN_DIR}" \
-    --backbone "${LLAMA_REPO}" \
-    --checkpoint "${PILOT_CKPT}" \
-    --revision "${LLAMA_REV}" \
-    --backend vllm \
-    --gpu-memory-utilization "${VLLM_GPU_MEM_UTIL}" \
-    --kv-cache-dtype "${VLLM_KV_CACHE_DTYPE}" \
-    --max-num-seqs "${VLLM_MAX_NUM_SEQS_LLAMA}" \
-    --max-new-tokens "${QUERY_MAX_NEW_TOKENS}" \
-    --out "${RUN_DIR}/calibration_notes.jsonl"
+    --pilot-traces "${DATA_DIR}/calibration.jsonl" \
+    --seed 674
 fi
 
 echo "=== [4/5] Training checkpoints & collecting traces (membership, canary, queries) ==="
 echo "Settings          : ${SETTINGS}"
-echo "Adaptive settings : ${ADAPTIVE_SETTINGS}"
+echo "RQ2 q=32 settings : ${RQ2_SETTINGS} (all others use primary q=8)"
+echo "Adaptive settings : ${ADAPTIVE_SETTINGS} (threshold=${LINKSCORE_THRESHOLD})"
 echo "vLLM tuning       : kv=${VLLM_KV_CACHE_DTYPE} mem=${VLLM_GPU_MEM_UTIL} llama_seqs=${VLLM_MAX_NUM_SEQS_LLAMA} qwen_seqs=${VLLM_MAX_NUM_SEQS_QWEN} call_chunk=${VLLM_STATIC_CALL_CHUNK}"
 for SETTING in ${SETTINGS}; do
   FAMILY="${SETTING%%_*}"
@@ -151,13 +139,21 @@ for SETTING in ${SETTINGS}; do
     fi
   done
 
+  STATIC_CALLS=8
+  for R_SET in ${RQ2_SETTINGS}; do
+    if [[ "${R_SET}" == "${SETTING}" ]]; then
+      STATIC_CALLS=32
+      break
+    fi
+  done
+
   for SEED in ${SEEDS}; do
     MANIFEST="${TRAIN_DIR}/${SETTING}_${SEED}.json"
     CKPT_DIR="${CKPT_ROOT}/${SETTING}_${SEED}"
     OUT_TRACE="${TRACE_ROOT}/${SETTING}/${SEED}"
     mkdir -p "${OUT_TRACE}"
 
-    echo "--- Running ${SETTING} (seed=${SEED}, adaptive=$([[ ${#SKIP_ADAPTIVE_FLAG[@]} -eq 0 ]] && echo yes || echo no)) ---"
+    echo "--- Running ${SETTING} (seed=${SEED}, static_calls=${STATIC_CALLS}, adaptive=$([[ ${#SKIP_ADAPTIVE_FLAG[@]} -eq 0 ]] && echo yes || echo no)) ---"
     if [[ ! -f "${CKPT_DIR}/train_log.json" ]]; then
       EXTRA_STEP_ARG=()
       if [[ -n "${STEPS_OVERRIDE}" ]]; then
@@ -204,6 +200,8 @@ for SETTING in ${SETTINGS}; do
         --kv-cache-dtype "${VLLM_KV_CACHE_DTYPE}" \
         --max-num-seqs "${FAMILY_MAX_NUM_SEQS}" \
         --static-call-chunk "${VLLM_STATIC_CALL_CHUNK}" \
+        --max-static-calls "${STATIC_CALLS}" \
+        --threshold "${LINKSCORE_THRESHOLD}" \
         --max-new-tokens "${QUERY_MAX_NEW_TOKENS}" \
         --seed "${SEED}" \
         "${SKIP_ADAPTIVE_FLAG[@]}" \
@@ -213,8 +211,8 @@ for SETTING in ${SETTINGS}; do
 done
 
 echo "=== [5/5] All checkpoints & traces ready in ${TRACE_ROOT} ==="
-echo "Run offline evaluation & supplementary analyses next:"
-echo "  (cd paper && python code/evaluate.py --cohort ../${RUN_DIR} --config code/rq1.json --out results)"
-echo "  (cd paper && python code/evaluate.py --cohort ../${RUN_DIR} --config code/rq2.json --out results)"
-echo "  (cd paper && python code/evaluate.py --cohort ../${RUN_DIR} --config code/rq3.json --out results)"
+echo "Run offline evaluation & supplementary analyses next (omit --main-only if replication qwen_dp1/dp8 were also run):"
+echo "  (cd paper && python code/evaluate.py --cohort ../${RUN_DIR} --config code/rq1.json --out results --main-only)"
+echo "  (cd paper && python code/evaluate.py --cohort ../${RUN_DIR} --config code/rq2.json --out results --main-only)"
+echo "  (cd paper && python code/evaluate.py --cohort ../${RUN_DIR} --config code/rq3.json --out results --main-only)"
 echo "  (cd paper && python code/analyze_extra.py all --cohort ../${RUN_DIR} --config code/rq1.json --results-dir results --checkpoints-dir ../${CKPT_ROOT} --out results)"

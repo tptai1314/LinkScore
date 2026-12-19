@@ -20,12 +20,16 @@
     29,
     47
   ],
-  "threshold": 0.9,
+  "threshold": 0.75,
   "nominal_noise": 0.1,
   "nominal_coverage": 0.9,
   "primary_budget": 8,
   "bootstrap": 2000,
   "plot_setting": "llama_qlora",
+  "rq2_settings": [
+    "llama_full",
+    "llama_qlora"
+  ],
   "experiment": "rq2",
   "budgets": [
     1,

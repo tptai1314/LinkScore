@@ -147,7 +147,42 @@ def test_train_loss_mask_and_dp_clipping():
     sq_norm_small = sum(p.grad.detach().float().pow(2).sum() for p in trainable)
     coef_small = torch.clamp(clip_norm / torch.sqrt(sq_norm_small + 1e-12), max=1.0)
     assert math.isclose(float(coef_small.item()), 1.0, rel_tol=1e-6)
-    print("[PASS] test_train_loss_mask_and_dp_clipping")
+
+    # Verify microbatch=4 in train_non_dp matches microbatch=1 loss & weights identically (< 1e-5)
+    try:
+        from transformers import GPT2Config, GPT2LMHeadModel
+    except ImportError:
+        print("[PASS] test_train_loss_mask_and_dp_clipping")
+        return
+
+    torch.manual_seed(42)
+    cfg = GPT2Config(
+        vocab_size=64, n_positions=64, n_embd=32, n_layer=2, n_head=2,
+        bos_token_id=1, eos_token_id=2, resid_pdrop=0.0, embd_pdrop=0.0, attn_pdrop=0.0,
+    )
+    m1 = GPT2LMHeadModel(cfg)
+    m4 = GPT2LMHeadModel(cfg)
+    m4.load_state_dict(m1.state_dict())
+
+    class _V64(_MiniTokenizer):
+        def encode(self, text, add_special_tokens=True):
+            return [3 + (t % 55) for t in super().encode(text, add_special_tokens=add_special_tokens)]
+
+    toy_recs = [
+        {"case": f"case-{i:04d}", "pid": f"syn-{i:04d}", "text": " ".join(["clinical", "note"] * (2 + (i % 4)))}
+        for i in range(8)
+    ]
+    toy_ex, _ = train.encode_supervised_examples(toy_recs, _V64(), max_length=64)
+    opt1 = torch.optim.AdamW(m1.parameters(), lr=1e-3)
+    opt4 = torch.optim.AdamW(m4.parameters(), lr=1e-3)
+    s1 = train.build_lr_scheduler(opt1, 1)
+    s4 = train.build_lr_scheduler(opt4, 1)
+    st1 = train.train_non_dp(m1, toy_ex, {"steps": 1, "target_effective_batch": 8, "microbatch": 1}, opt1, s1, 7, torch.device("cpu"), pad_id=0)
+    st4 = train.train_non_dp(m4, toy_ex, {"steps": 1, "target_effective_batch": 8, "microbatch": 4}, opt4, s4, 7, torch.device("cpu"), pad_id=0)
+    assert abs(st1["final_loss"] - st4["final_loss"]) < 1e-4, (st1["final_loss"], st4["final_loss"])
+    max_w_diff = max(float((a.detach() - b.detach()).abs().max()) for a, b in zip(m1.parameters(), m4.parameters()))
+    assert max_w_diff < 1e-5, f"microbatch=4 diverged from microbatch=1: max_w_diff={max_w_diff}"
+    print(f"[PASS] test_train_loss_mask_and_dp_clipping (mb4_weight_diff={max_w_diff:.2e})")
 
 
 def test_canary_kv_cache_exactness():
