@@ -922,7 +922,7 @@ def build_parser():
     p_q.add_argument("--nominal-noise", type=float, default=0.10)
     p_q.add_argument("--nominal-coverage", type=float, default=0.90)
     p_q.add_argument("--threshold", type=float, default=get_env_float("LINKSCORE_THRESHOLD", 0.75))
-    p_q.add_argument("--temperature", type=float, default=0.8)
+    p_q.add_argument("--temperature", type=float, default=get_env_float("QUERY_TEMPERATURE", 0.2))
     p_q.add_argument("--top-p", type=float, default=0.95)
     p_q.add_argument("--max-new-tokens", type=int, default=get_env_int("QUERY_MAX_NEW_TOKENS", 280))
     p_q.add_argument("--gpu-memory-utilization", type=float, default=get_env_float("VLLM_GPU_MEM_UTIL", 0.92))

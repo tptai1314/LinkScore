@@ -52,6 +52,7 @@ VLLM_MAX_NUM_SEQS_LLAMA="${VLLM_MAX_NUM_SEQS_LLAMA:-320}"
 VLLM_MAX_NUM_SEQS_QWEN="${VLLM_MAX_NUM_SEQS_QWEN:-160}"
 VLLM_STATIC_CALL_CHUNK="${VLLM_STATIC_CALL_CHUNK:-4}"
 QUERY_MAX_NEW_TOKENS="${QUERY_MAX_NEW_TOKENS:-280}"
+QUERY_TEMPERATURE="${QUERY_TEMPERATURE:-0.2}"
 LOSS_BATCH_SIZE="${LOSS_BATCH_SIZE:-16}"
 CANARY_BATCH_SIZE="${CANARY_BATCH_SIZE:-128}"
 CANARY_BATCH_SIZE_LLAMA="${CANARY_BATCH_SIZE_LLAMA:-128}"
@@ -114,7 +115,7 @@ echo "=== [4/5] Training checkpoints & collecting traces (membership, canary, qu
 echo "Settings          : ${SETTINGS}"
 echo "RQ2 q=32 settings : ${RQ2_SETTINGS} (all others use primary q=8)"
 echo "Adaptive settings : ${ADAPTIVE_SETTINGS} (threshold=${LINKSCORE_THRESHOLD})"
-echo "vLLM tuning       : kv=${VLLM_KV_CACHE_DTYPE} mem=${VLLM_GPU_MEM_UTIL} llama_seqs=${VLLM_MAX_NUM_SEQS_LLAMA} qwen_seqs=${VLLM_MAX_NUM_SEQS_QWEN} call_chunk=${VLLM_STATIC_CALL_CHUNK}"
+echo "vLLM tuning       : kv=${VLLM_KV_CACHE_DTYPE} mem=${VLLM_GPU_MEM_UTIL} llama_seqs=${VLLM_MAX_NUM_SEQS_LLAMA} qwen_seqs=${VLLM_MAX_NUM_SEQS_QWEN} call_chunk=${VLLM_STATIC_CALL_CHUNK} temp=${QUERY_TEMPERATURE}"
 for SETTING in ${SETTINGS}; do
   FAMILY="${SETTING%%_*}"
   if [[ "${FAMILY}" == "llama" ]]; then
@@ -202,6 +203,7 @@ for SETTING in ${SETTINGS}; do
         --static-call-chunk "${VLLM_STATIC_CALL_CHUNK}" \
         --max-static-calls "${STATIC_CALLS}" \
         --threshold "${LINKSCORE_THRESHOLD}" \
+        --temperature "${QUERY_TEMPERATURE}" \
         --max-new-tokens "${QUERY_MAX_NEW_TOKENS}" \
         --seed "${SEED}" \
         "${SKIP_ADAPTIVE_FLAG[@]}" \
