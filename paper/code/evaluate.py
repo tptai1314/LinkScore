@@ -2,6 +2,7 @@
 """Evaluate offline synthetic model traces and export manuscript-ready CSV tables."""
 import argparse
 from collections import defaultdict
+import csv
 import json
 from pathlib import Path
 import re
@@ -18,27 +19,39 @@ METRICS = ("mia", "exposure", "phi", "link")
 POLICIES = {"static", "adaptive", "oracle"}
 
 
-def group_traces(path, known):
+def group_traces(path, known, needed_streams=None, max_call=None):
     streams = defaultdict(dict)
-    for row in read_rows(path):
-        pid, policy = row["pid"], row["policy"]
-        retained = float(row["retained"])
-        call = int(row["call"])
-        if pid not in known or policy not in POLICIES or not 0 < retained <= 1 or call < 1:
-            raise ValueError(f"Invalid trace metadata in {path}")
-        registry_seed = row.get("registry_seed", "").strip()
-        if policy == "adaptive" and not registry_seed.isdecimal():
-            raise ValueError(f"Adaptive traces must identify a registry seed in {path}")
-        registry_seed = int(registry_seed) if registry_seed else None
-        stream = streams[policy, retained, registry_seed, pid]
-        if call in stream:
-            raise ValueError(f"Duplicate call {call} for {pid} in {path}")
-        stream[call] = row["text"]
+    max_seen = defaultdict(int)
+    seen_calls = defaultdict(set)
+    with Path(path).open(encoding="utf-8", newline="") as file:
+        for row in csv.DictReader(file):
+            pid, policy = row["pid"], row["policy"]
+            retained = float(row["retained"])
+            call = int(row["call"])
+            if pid not in known or policy not in POLICIES or not 0 < retained <= 1 or call < 1:
+                raise ValueError(f"Invalid trace metadata in {path}")
+            registry_seed = row.get("registry_seed", "").strip()
+            if policy == "adaptive" and not registry_seed.isdecimal():
+                raise ValueError(f"Adaptive traces must identify a registry seed in {path}")
+            registry_seed = int(registry_seed) if registry_seed else None
+            stream_key = (policy, retained, registry_seed)
+            full_key = (policy, retained, registry_seed, pid)
+            if call in seen_calls[full_key]:
+                raise ValueError(f"Duplicate call {call} for {pid} in {path}")
+            seen_calls[full_key].add(call)
+            if call > max_seen[full_key]:
+                max_seen[full_key] = call
+            if needed_streams is not None and stream_key not in needed_streams:
+                continue
+            if max_call is not None and call > max_call:
+                continue
+            streams[full_key][call] = row["text"]
+    for full_key, calls in seen_calls.items():
+        if len(calls) != max_seen[full_key]:
+            raise ValueError(f"Noncontiguous calls for {full_key[3]} in {path}")
     parsed, raw = defaultdict(dict), defaultdict(dict)
     for (policy, retained, registry_seed, pid), stream in streams.items():
-        if sorted(stream) != list(range(1, len(stream) + 1)):
-            raise ValueError(f"Noncontiguous calls for {pid} in {path}")
-        outputs = list(value for _, value in sorted(stream.items()))
+        outputs = [value for _, value in sorted(stream.items())]
         raw[policy, retained, registry_seed][pid] = outputs
         parsed[policy, retained, registry_seed][pid] = [parse_note(output) for output in outputs]
     return parsed, raw
@@ -264,12 +277,17 @@ def run(cohort, config, out):
     means_boot, plot_rows = defaultdict(list), []
     for setting in settings:
         setting_conditions = conditions_static + (conditions_adaptive if setting in adaptive_settings else [])
+        registry_seeds = config["registry_seed"] if experiment == "rq3" else config["registry_seed"][:1]
+        needed_streams = set()
+        for rs in registry_seeds:
+            for retained, _, _, policy, _, _ in setting_conditions:
+                if policy != "oracle":
+                    needed_streams.add((policy, retained, rs if policy == "adaptive" else None))
         for seed in config["seed"]:
             folder = cohort / "traces" / setting / str(seed)
-            parsed, raw = group_traces(folder / "queries.csv", set(patient))
+            parsed, raw = group_traces(folder / "queries.csv", set(patient), needed_streams=needed_streams, max_call=max(budgets))
             scorers = {}
             results_by_condition = {}
-            registry_seeds = config["registry_seed"] if experiment == "rq3" else config["registry_seed"][:1]
             for registry_seed in registry_seeds:
                 for retained, noise, h, policy, omitted, neutral in setting_conditions:
                     key = (registry_seed, retained, noise, omitted, neutral)

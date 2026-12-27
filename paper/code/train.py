@@ -200,7 +200,18 @@ def calibrate_dp_noise(target_epsilon, target_delta, sample_rate, steps):
     return sigma
 
 
-def train_non_dp(model, examples, config, optimizer, scheduler, seed, device, pad_id=0):
+def train_non_dp(
+    model,
+    examples,
+    config,
+    optimizer,
+    scheduler,
+    seed,
+    device,
+    pad_id=0,
+    save_step_map=None,
+    on_save_checkpoint=None,
+):
     import torch
     import torch.nn.functional as F
 
@@ -212,6 +223,7 @@ def train_non_dp(model, examples, config, optimizer, scheduler, seed, device, pa
     order = list(range(n))
     rng.shuffle(order)
     cursor = 0
+    save_step_map = save_step_map or {}
 
     model.train()
     step_losses = []
@@ -285,6 +297,25 @@ def train_non_dp(model, examples, config, optimizer, scheduler, seed, device, pa
                 f"[step {step:03d}/{steps:03d}] loss={mean_loss:.4f} lr={scheduler.get_last_lr()[0]:.2e} elapsed={elapsed:.1f}s",
                 flush=True,
             )
+
+        if step in save_step_map and on_save_checkpoint is not None:
+            ep_label = save_step_map[step]
+            elapsed = time.perf_counter() - t0
+            snap_stats = {
+                "steps": step,
+                "total_scheduled_steps": steps,
+                "epoch": ep_label,
+                "microbatch": microbatch,
+                "step_losses": list(step_losses),
+                "final_loss": step_losses[-1] if step_losses else None,
+                "last_lr": float(scheduler.get_last_lr()[0]),
+                "total_tokens_processed": total_tokens,
+                "wall_time_sec": round(elapsed, 2),
+                "tokens_per_sec": round(total_tokens / max(elapsed, 1e-6), 2),
+                "dp": None,
+            }
+            on_save_checkpoint(ep_label, snap_stats)
+            model.train()
 
     elapsed = time.perf_counter() - t0
     return {
@@ -534,6 +565,9 @@ def main():
     parser.add_argument("--backbone", type=str, default=default_llama, help="Backbone for --pilot mode (default from .env LLAMA_MODEL_ID).")
     parser.add_argument("--seed", type=int, default=17, help="Seed for --pilot mode.")
     parser.add_argument("--steps", type=int, default=None, help="Optional step-count override (e.g. for smoke/pilot benchmarks).")
+    parser.add_argument("--epochs", type=int, default=None, help="Optional epoch-count override (sets steps = epochs * ceil(N / eff_batch)).")
+    parser.add_argument("--save-epochs", type=str, default="", help="Comma-separated epoch milestones to save into <out>/epoch_<E> (non-DP only).")
+    parser.add_argument("--lr", type=float, default=None, help="Optional learning-rate override.")
     parser.add_argument("--revision", type=str, default=None, help="Optional HuggingFace commit SHA override.")
     parser.add_argument("--strict-revision", action="store_true", help="Fail if revision is still RECORD_COMMIT_BEFORE_TRAINING.")
     parser.add_argument("--skip-utility", action="store_true", help="Skip held-out utility perplexity evaluation.")
@@ -549,6 +583,8 @@ def main():
         config = json.loads(args.manifest.read_text(encoding="utf-8"))
         if args.steps is not None:
             config["steps"] = int(args.steps)
+        if args.lr is not None:
+            config["learning_rate"] = float(args.lr)
         data_dir = args.data_dir or args.manifest.parent
         train_path = args.train_file or (data_dir / f"{config.get('role', 'train')}.jsonl")
 
@@ -572,23 +608,91 @@ def main():
     records = load_jsonl(train_path)
     max_length = int(config.get("length", 512))
     examples, tok_stats = encode_supervised_examples(records, tokenizer, max_length)
-    print(f"Loaded {tok_stats['n_examples']} examples from {train_path} (mean_tokens={tok_stats['mean_total_tokens']}, truncated={tok_stats['truncated_examples']})")
+    eff_batch = int(config.get("target_effective_batch", 32))
+    steps_per_epoch = max(1, math.ceil(len(examples) / float(eff_batch)))
+    if args.epochs is not None:
+        config["steps"] = int(args.epochs) * steps_per_epoch
+        config["epochs"] = int(args.epochs)
+    print(
+        f"Loaded {tok_stats['n_examples']} examples from {train_path} "
+        f"(mean_tokens={tok_stats['mean_total_tokens']}, truncated={tok_stats['truncated_examples']}, "
+        f"steps={config['steps']}, steps_per_epoch={steps_per_epoch})"
+    )
+
+    save_epochs = [int(x.strip()) for x in args.save_epochs.split(",") if x.strip()]
+    save_step_map = {}
+    for ep in save_epochs:
+        st = ep * steps_per_epoch
+        if st <= int(config["steps"]):
+            save_step_map[st] = ep
+    if save_step_map:
+        print(f"Scheduled intermediate checkpoint saves (step -> epoch): {save_step_map}", flush=True)
 
     optimizer = build_optimizer(model, config)
     scheduler = build_lr_scheduler(optimizer, int(config["steps"]))
+    utility_path = data_dir / "utility.jsonl"
+    saved_ep_dirs = []
+    train_sha = sha256_file(train_path)
+    prompt_sha = prompt_contract_sha256()
+    lib_vers = library_versions()
+    gpu_name = torch.cuda.get_device_name(device) if torch.cuda.is_available() else "cpu"
+
+    def save_milestone(ep_label, snap_stats):
+        ep_dir = args.out / f"epoch_{ep_label}"
+        ep_dir.mkdir(parents=True, exist_ok=True)
+        model.save_pretrained(ep_dir)
+        tokenizer.save_pretrained(ep_dir)
+        um = None
+        if config["method"] != "full" and not args.skip_utility and utility_path.is_file() and utility_path.stat().st_size > 0:
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            um = evaluate_utility_perplexity(model, tokenizer, utility_path, max_length, device, batch_size=4)
+            (ep_dir / "utility_metrics.json").write_text(json.dumps(um, indent=2) + "\n", encoding="utf-8")
+            print(f"[epoch_{ep_label}] Utility perplexity: {um['token_weighted_perplexity']} (NLL={um['token_weighted_nll']})", flush=True)
+        ep_log = {
+            "setting": config["setting"],
+            "seed": seed,
+            "epoch": ep_label,
+            "manifest": config,
+            "resolved_revision": revision,
+            "train_file": str(train_path),
+            "train_file_sha256": train_sha,
+            "prompt_contract_sha256": prompt_sha,
+            "token_stats": tok_stats,
+            "training": snap_stats,
+            "utility_summary": {
+                "token_weighted_perplexity": um["token_weighted_perplexity"],
+                "token_weighted_nll": um["token_weighted_nll"],
+            } if um else None,
+            "hardware": {
+                "gpu": gpu_name,
+                "peak_vram_gb": round(torch.cuda.max_memory_allocated(device) / (1024**3), 3) if torch.cuda.is_available() else 0.0,
+                "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
+            },
+            "library_versions": lib_vers,
+        }
+        (ep_dir / "train_log.json").write_text(json.dumps(ep_log, indent=2) + "\n", encoding="utf-8")
+        saved_ep_dirs.append((ep_label, ep_dir))
+        print(f"Saved milestone checkpoint to {ep_dir} (step={snap_stats['steps']}/{config['steps']}, loss={snap_stats['final_loss']})", flush=True)
 
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
     if config["method"] == "dp-lora":
         train_stats = train_dp_lora(model, examples, config, optimizer, scheduler, seed, device)
     else:
-        train_stats = train_non_dp(model, examples, config, optimizer, scheduler, seed, device, pad_id=pad_id)
+        train_stats = train_non_dp(
+            model,
+            examples,
+            config,
+            optimizer,
+            scheduler,
+            seed,
+            device,
+            pad_id=pad_id,
+            save_step_map=save_step_map,
+            on_save_checkpoint=save_milestone if save_step_map else None,
+        )
 
     peak_vram_gb = round(torch.cuda.max_memory_allocated(device) / (1024**3), 3) if torch.cuda.is_available() else 0.0
-    gpu_name = torch.cuda.get_device_name(device) if torch.cuda.is_available() else "cpu"
-
-    args.out.mkdir(parents=True, exist_ok=True)
-    model.save_pretrained(args.out)
-    tokenizer.save_pretrained(args.out)
 
     # Free optimizer/scheduler VRAM before running held-out utility perplexity evaluation
     del optimizer, scheduler
@@ -596,13 +700,49 @@ def main():
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
+    args.out.mkdir(parents=True, exist_ok=True)
+    # If final step was already saved into epoch_<E> via --save-epochs, avoid duplicating 6 GB weights for full FT
+    final_already_saved = int(config["steps"]) in save_step_map
+    if not final_already_saved:
+        model.save_pretrained(args.out)
+        tokenizer.save_pretrained(args.out)
+
     utility_metrics = None
-    utility_path = data_dir / "utility.jsonl"
     if not args.skip_utility and utility_path.is_file() and utility_path.stat().st_size > 0:
         print(f"Evaluating held-out utility perplexity on {utility_path}...")
         utility_metrics = evaluate_utility_perplexity(model, tokenizer, utility_path, max_length, device)
         (args.out / "utility_metrics.json").write_text(json.dumps(utility_metrics, indent=2) + "\n", encoding="utf-8")
         print(f"Utility perplexity: {utility_metrics['token_weighted_perplexity']} (NLL={utility_metrics['token_weighted_nll']})")
+
+        # For full FT milestone saves, compute held-out utility cleanly after optimizer is freed (no OOM risk)
+        if config["method"] == "full" and saved_ep_dirs:
+            from transformers import AutoModelForCausalLM
+
+            del model
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            for ep_label, ep_dir in saved_ep_dirs:
+                if (ep_dir / "utility_metrics.json").is_file():
+                    continue
+                if ep_label * steps_per_epoch == int(config["steps"]):
+                    um = utility_metrics
+                else:
+                    print(f"Evaluating deferred utility perplexity for {ep_dir}...")
+                    m_ep = AutoModelForCausalLM.from_pretrained(str(ep_dir), torch_dtype=torch.bfloat16, device_map={"": 0} if torch.cuda.is_available() else "auto")
+                    um = evaluate_utility_perplexity(m_ep, tokenizer, utility_path, max_length, device)
+                    del m_ep
+                    gc.collect()
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                (ep_dir / "utility_metrics.json").write_text(json.dumps(um, indent=2) + "\n", encoding="utf-8")
+                ep_log = json.loads((ep_dir / "train_log.json").read_text(encoding="utf-8"))
+                ep_log["utility_summary"] = {
+                    "token_weighted_perplexity": um["token_weighted_perplexity"],
+                    "token_weighted_nll": um["token_weighted_nll"],
+                }
+                (ep_dir / "train_log.json").write_text(json.dumps(ep_log, indent=2) + "\n", encoding="utf-8")
+                print(f"[epoch_{ep_label}] Utility perplexity: {um['token_weighted_perplexity']} (NLL={um['token_weighted_nll']})", flush=True)
 
     log = {
         "setting": config["setting"],
@@ -610,10 +750,11 @@ def main():
         "manifest": config,
         "resolved_revision": revision,
         "train_file": str(train_path),
-        "train_file_sha256": sha256_file(train_path),
-        "prompt_contract_sha256": prompt_contract_sha256(),
+        "train_file_sha256": train_sha,
+        "prompt_contract_sha256": prompt_sha,
         "token_stats": tok_stats,
         "training": train_stats,
+        "saved_epochs": [ep for ep, _ in saved_ep_dirs],
         "utility_summary": {
             "token_weighted_perplexity": utility_metrics["token_weighted_perplexity"],
             "token_weighted_nll": utility_metrics["token_weighted_nll"],
@@ -623,7 +764,7 @@ def main():
             "peak_vram_gb": peak_vram_gb,
             "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
         },
-        "library_versions": library_versions(),
+        "library_versions": lib_vers,
     }
     (args.out / "train_log.json").write_text(json.dumps(log, indent=2) + "\n", encoding="utf-8")
     print(f"Saved checkpoint and train_log.json to {args.out} (peak_vram={peak_vram_gb} GB)")

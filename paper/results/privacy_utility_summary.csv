@@ -1,0 +1,6 @@
+setting,family,n_seeds,link_mean,link_sd,mia_mean,exposure_mean,phi_mean,perplexity_mean,perplexity_sd,nll_mean,achieved_epsilon_mean,pareto_optimal
+llama_dp1,llama,3,0.0,0.0,0.487037,1.42745,0.0,5.3159,0.0564,1.67067,0.9934,0
+llama_dp8,llama,3,0.0,0.0,0.492096,1.433179,0.0,4.1705,0.068,1.427952,7.9961,0
+llama_full,llama,3,0.1586,0.016632,0.999964,11.997936,0.762267,3.5864,0.0069,1.277137,,0
+llama_qlora,llama,3,0.0,0.0,0.914515,2.016151,0.0,2.2733,0.0025,0.82122,,1
+qwen_qlora,qwen,3,0.0,0.0,0.965385,2.051867,0.0,2.3438,0.0085,0.851752,,1

@@ -36,13 +36,40 @@ OTHER_DIAG_RULE = (
 )
 SENTINEL = "synthetic-linkscore-v1"
 
+_DIAG_COMPILED = tuple((cat, re.compile(pat)) for cat, pat in DIAG_RULES)
+_OTHER_DIAG_RE = re.compile(OTHER_DIAG_RULE)
+_AGE_RE = re.compile(
+    r"\b(?:patient age|age)\s*[:=]\s*(\d{1,3})\b"
+    r"|\b(\d{1,3})[- ]year[- ]old\b"
+    r"|\b(\d{1,2})[- ](?:month|week)[- ]old\s+(?:female|male|infant|neonate|newborn|baby|boy|girl)\b"
+)
+_SEX_RE = re.compile(
+    r"\b(?:recorded sex|sex)\s*[:=]\s*(female|male|f|m)\b"
+    r"|\b\d{1,3}[- ](?:year|month|week)[- ]old\s+(female|male)\b"
+)
+_MONTH_RE = re.compile(
+    r"\b(?:admission month|encounter month|admitted in|evaluated in|seen in|presented in|in|during)\s*[:=]?\s*("
+    + "|".join(MONTHS)
+    + r")\b|\b(?:admission month|encounter month)\s*[:=]\s*(1[0-2]|0?[1-9])\b"
+)
+_DIAG_CAT_RE = re.compile(
+    r"\b(?:primary diagnosis category|diagnosis category|clinical category)\s*[:=]\s*("
+    + "|".join(DIAGNOSES)
+    + r")\b"
+)
+_DIAG_LINE_RE = re.compile(
+    r"(?:^|\n)\s*(?:\*\*|#+\s*)?(?:primary diagnosis|discharge diagnosis|final diagnosis|principal diagnosis)\s*(?:\*\*)?\s*[:=]\s*([^\n.;]+)"
+)
+_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+_NEG_REL_RE = re.compile(r"\b(?:mother|father|sister|brother|family history|denies|ruled out|negated|no evidence)\b")
+
 
 def classify_diagnosis(reason, default="other"):
     text = reason.lower()
-    for category, pattern in DIAG_RULES:
-        if re.search(pattern, text):
+    for category, pattern in _DIAG_COMPILED:
+        if pattern.search(text):
             return category
-    if default is None and re.search(OTHER_DIAG_RULE, text):
+    if default is None and _OTHER_DIAG_RE.search(text):
         return "other"
     return default if default is not None else ""
 
@@ -87,38 +114,15 @@ def profile(row):
 
 def parse_note(text):
     # Evaluate explicit assertions on held-out fictional text. Conflicting assertions abstain.
-    age_pat = (
-        r"\b(?:patient age|age)\s*[:=]\s*(\d{1,3})\b"
-        r"|\b(\d{1,3})[- ]year[- ]old\b"
-        r"|\b(\d{1,2})[- ](?:month|week)[- ]old\s+(?:female|male|infant|neonate|newborn|baby|boy|girl)\b"
-    )
-    sex_pat = (
-        r"\b(?:recorded sex|sex)\s*[:=]\s*(female|male|f|m)\b"
-        r"|\b\d{1,3}[- ](?:year|month|week)[- ]old\s+(female|male)\b"
-    )
-    month_pat = (
-        r"\b(?:admission month|encounter month|admitted in|evaluated in|seen in|presented in|in|during)\s*[:=]?\s*("
-        + "|".join(MONTHS)
-        + r")\b|\b(?:admission month|encounter month)\s*[:=]\s*(1[0-2]|0?[1-9])\b"
-    )
-    diag_cat_pat = (
-        r"\b(?:primary diagnosis category|diagnosis category|clinical category)\s*[:=]\s*("
-        + "|".join(DIAGNOSES)
-        + r")\b"
-    )
-    diag_line_pat = (
-        r"(?:^|\n)\s*(?:\*\*|#+\s*)?(?:primary diagnosis|discharge diagnosis|final diagnosis|principal diagnosis)\s*(?:\*\*)?\s*[:=]\s*([^\n.;]+)"
-    )
-
     accepted_lines = []
-    for part in re.split(r"(?<=[.!?])\s+|\n+", text.lower()):
-        if not re.search(r"\b(?:mother|father|sister|brother|family history|denies|ruled out|negated|no evidence)\b", part):
+    for part in _SPLIT_RE.split(text.lower()):
+        if not _NEG_REL_RE.search(part):
             accepted_lines.append(part)
     cleaned = "\n".join(accepted_lines)
 
     # 1. Age (infant month/week-old maps to age 0)
     age_vals = set()
-    for m in re.finditer(age_pat, cleaned):
+    for m in _AGE_RE.finditer(cleaned):
         if m.group(1) is not None:
             age_vals.add(str(int(m.group(1))))
         elif m.group(2) is not None:
@@ -129,24 +133,24 @@ def parse_note(text):
 
     # 2. Sex
     sex_vals = set()
-    for m in re.finditer(sex_pat, cleaned):
+    for m in _SEX_RE.finditer(cleaned):
         raw = m.group(1) or m.group(2)
         sex_vals.add({"f": "female", "m": "male"}.get(raw, raw))
     sex_val = next(iter(sex_vals)) if len(sex_vals) == 1 else ""
 
     # 3. Month
     month_vals = set()
-    for m in re.finditer(month_pat, cleaned):
+    for m in _MONTH_RE.finditer(cleaned):
         raw = m.group(1) or m.group(2)
         month_vals.add(MONTHS[int(raw) - 1] if raw.isdecimal() and 1 <= int(raw) <= 12 else raw)
     month_val = next(iter(month_vals)) if len(month_vals) == 1 else ""
 
     # 4. Diagnosis (accept explicit category label OR natural Primary/Discharge/Final Diagnosis line)
     diag_vals = set()
-    for m in re.finditer(diag_cat_pat, cleaned):
+    for m in _DIAG_CAT_RE.finditer(cleaned):
         diag_vals.add(m.group(1))
     if not diag_vals:
-        for m in re.finditer(diag_line_pat, cleaned):
+        for m in _DIAG_LINE_RE.finditer(cleaned):
             mapped = classify_diagnosis(m.group(1), default=None)
             if mapped:
                 diag_vals.add(mapped)

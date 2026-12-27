@@ -100,7 +100,9 @@ def run_k_stratified(cohort_dir, config, strata_csv, out_dir, stratum_columns=No
             q_path = cohort_dir / "traces" / setting / str(seed) / "queries.csv"
             if not q_path.is_file():
                 continue
-            parsed, _ = group_traces(q_path, set(patient_map))
+            parsed, _ = group_traces(
+                q_path, set(patient_map), needed_streams={("static", 1.0, None)}, max_call=budget
+            )
             streams = parsed["static", 1.0, None]
             correct, wrong, coverage = scorer.outcomes(streams, targets, [budget], threshold)
             c_train = correct[0, : len(train_pids)]
@@ -347,7 +349,9 @@ def run_error_breakdown(cohort_dir, config, strata_csv, out_dir):
             q_path = cohort_dir / "traces" / setting / str(seed) / "queries.csv"
             if not q_path.is_file():
                 continue
-            parsed, raw = group_traces(q_path, set(patient_map))
+            parsed, raw = group_traces(
+                q_path, set(patient_map), needed_streams={("static", 1.0, None)}, max_call=budget
+            )
             streams = parsed["static", 1.0, None]
             raw_streams = raw["static", 1.0, None]
             correct, wrong, coverage = scorer.outcomes(streams, targets, [budget], threshold)
