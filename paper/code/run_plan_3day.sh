@@ -169,7 +169,7 @@ fi
 # =====================================================================
 echo "=== [Job 0] Base Llama-3.2-3B-Instruct Null Baseline (q=8) ==="
 NULL_TRACE="$TRACES_PLAN/llama_base_null/17"
-eval_checkpoint "BASE" "$NULL_TRACE" "$DATA_WITH_PHI" "$BASE_CACHE_PHI/llama_base_losses.json" "yes" 17
+eval_checkpoint "BASE" "$NULL_TRACE" "$DATA_WITH_PHI" "$BASE_CACHE_PHI/base_losses_llama.csv" "yes" 17
 
 # Compute held-out utility perplexity for base model once
 if [ ! -f "$NULL_TRACE/utility_metrics.json" ]; then
@@ -280,7 +280,7 @@ IFS=',' read -ra Q_EPS <<< "$QLORA_SAVE_EPOCHS"
 for ep in "${Q_EPS[@]}"; do
   ep_trim="$(echo "$ep" | xargs)"
   echo "--- [Job 3 Eval] llama_qlora_20ep epoch_${ep_trim} ---"
-  eval_checkpoint "$J3_CKPT/epoch_${ep_trim}" "$TRACES_PLAN/llama_qlora_20ep/ep${ep_trim}" "$DATA_WITH_PHI" "$BASE_CACHE_PHI/llama_base_losses.json" "yes" 17
+  eval_checkpoint "$J3_CKPT/epoch_${ep_trim}" "$TRACES_PLAN/llama_qlora_20ep/ep${ep_trim}" "$DATA_WITH_PHI" "$BASE_CACHE_PHI/base_losses_llama.csv" "yes" 17
 done
 
 echo "=== [DECISION GATE CHECKPOINT after Job 3] ==="
@@ -305,7 +305,7 @@ if [ "$RUN_JOB4" = "1" ]; then
   for ep in "${F_EPS[@]}"; do
     ep_trim="$(echo "$ep" | xargs)"
     echo "--- [Job 4 Eval] llama_full_traj epoch_${ep_trim} ---"
-    eval_checkpoint "$J4_CKPT/epoch_${ep_trim}" "$TRACES_PLAN/llama_full_traj/ep${ep_trim}" "$DATA_WITH_PHI" "$BASE_CACHE_PHI/llama_base_losses.json" "yes" 17
+    eval_checkpoint "$J4_CKPT/epoch_${ep_trim}" "$TRACES_PLAN/llama_full_traj/ep${ep_trim}" "$DATA_WITH_PHI" "$BASE_CACHE_PHI/base_losses_llama.csv" "yes" 17
   done
 fi
 
