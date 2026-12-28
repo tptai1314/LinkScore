@@ -457,10 +457,16 @@ def cmd_canary(args):
     print(f"Saved canary ranks to {args.out}")
 
 
-def resolve_kv_cache_dtype(requested):
-    """Enable FP8 KV-cache automatically on Ada/Hopper (sm_89+, e.g. L40S/H100); fall back to 'auto' otherwise."""
+def resolve_kv_cache_dtype(requested, backbone=None):
+    """Enable FP8 KV-cache on Ada/Hopper (sm_89+); force 'auto' on Qwen backbones to avoid FP8 degeneration."""
     req = str(requested or "auto").strip().lower()
     if req != "fp8":
+        return "auto"
+    if backbone and "qwen" in str(backbone).lower():
+        print(
+            f"Disabling uncalibrated FP8 KV-cache for {backbone} (using kv_cache_dtype='auto' "
+            "to prevent attention-outlier token degeneration under LoRA)."
+        )
         return "auto"
     try:
         import torch
@@ -473,6 +479,19 @@ def resolve_kv_cache_dtype(requested):
         pass
     print("GPU compute capability < 8.9 (pre-Ada); falling back kv_cache_dtype from fp8 to auto.")
     return "auto"
+
+
+def check_generation_degeneration(texts, label="batch", max_rate=0.05):
+    """Fail fast if generated text shows serving-level token degeneration (e.g., FP8 KV-cache collapse)."""
+    if not texts:
+        return
+    bad = sum(1 for t in texts if ("...." in t or ",,," in t or "\n\n\n\n" in t))
+    rate = bad / len(texts)
+    if rate > max_rate:
+        raise RuntimeError(
+            f"Detected severe text degeneration in {label}: {bad}/{len(texts)} ({rate:.1%}) "
+            "outputs contain repeated punctuation/newline collapse. Check kv_cache_dtype or backend."
+        )
 
 
 class BatchGenerator:
@@ -494,7 +513,7 @@ class BatchGenerator:
 
             enable_lora = checkpoint is not None and is_peft_checkpoint(checkpoint)
             model_arg = backbone if (checkpoint is None or enable_lora) else str(checkpoint)
-            resolved_kv = resolve_kv_cache_dtype(kv_cache_dtype)
+            resolved_kv = resolve_kv_cache_dtype(kv_cache_dtype, backbone=backbone)
             llm_kwargs = {
                 "model": model_arg,
                 "dtype": "bfloat16",
@@ -645,6 +664,8 @@ def cmd_queries(args):
         if pending_items:
             t0 = time.perf_counter()
             texts = gen.generate(prompts, seeds)
+            if chunk_start == 1:
+                check_generation_degeneration(texts[: min(len(texts), 500)], label="static call 1")
             new_ckpt = []
             for (call, row), txt in zip(pending_items, texts):
                 static_texts[row["pid"]][call] = txt

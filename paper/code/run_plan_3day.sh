@@ -2,6 +2,7 @@
 # LinkScore 3-Day Diagnostic & Strengthening GPU Queue (Single NVIDIA L4 24GB)
 #
 # Execution order (all steps auto-resume if their output files already exist):
+#   [Step0] Re-generate clean qwen_qlora queries (kv_cache=auto, 3 seeds) (~1.5 h)
 #   [Pre]   Cache base-model completion losses on no_phi (Llama + Qwen)   (~3 min)
 #   [Job 0] Base Llama-3.2-3B-Instruct null baseline (q=8, canary, util)  (~1.0 h)
 #   [Task5] Body-only MIA (no SYNPHI) on all existing 15 checkpoints      (~0.6 h)
@@ -16,6 +17,8 @@
 #   tmux new -d -s plan3day "cd ~/LinkScore && source .venv/bin/activate && bash paper/code/run_plan_3day.sh 2>&1 | tee -a run_plan3day.log"
 #
 # Environment toggles (all optional):
+#   RUN_QWEN_FIX=1        Default: 1 (re-run qwen_qlora queries cleanly if not yet verified)
+#   STOP_AFTER_GATE=1     Default: 0 (set 1 to stop right after Job 2 Decision Gate, ~13.5h total)
 #   RUN_JOB4=1            Enable Job 4 (Full FT 10-epoch trajectory) automatically after Job 3
 #   RUN_NOPHI_SEED31=1    Enable bonus seed=31 for no_phi Full FT if GPU budget remains
 #   QLORA_SAVE_EPOCHS     Default: "2,4,6,10,15,20" (set "2,4,6,10" to trim time)
@@ -56,6 +59,8 @@ VLLM_CHUNK="${VLLM_STATIC_CALL_CHUNK:-4}"
 TEMP="${QUERY_TEMPERATURE:-0.2}"
 THRESH="${LINKSCORE_THRESHOLD:-0.75}"
 
+RUN_QWEN_FIX="${RUN_QWEN_FIX:-1}"
+STOP_AFTER_GATE="${STOP_AFTER_GATE:-0}"
 RUN_JOB4="${RUN_JOB4:-0}"
 RUN_NOPHI_SEED31="${RUN_NOPHI_SEED31:-0}"
 QLORA_SAVE_EPOCHS="${QLORA_SAVE_EPOCHS:-2,4,6,10,15,20}"
@@ -70,7 +75,7 @@ echo "=================================================================="
 echo " LinkScore 3-Day Strengthening Plan (L4 Single-GPU Queue)"
 echo " Llama : $LLAMA_ID ($LLAMA_REV)"
 echo " Qwen  : $QWEN_ID ($QWEN_REV)"
-echo " Options: RUN_JOB4=$RUN_JOB4 | RUN_NOPHI_SEED31=$RUN_NOPHI_SEED31"
+echo " Options: RUN_QWEN_FIX=$RUN_QWEN_FIX | STOP_AFTER_GATE=$STOP_AFTER_GATE | RUN_JOB4=$RUN_JOB4 | RUN_NOPHI_SEED31=$RUN_NOPHI_SEED31"
 echo " QLoRA save epochs: $QLORA_SAVE_EPOCHS | Full save epochs: $FULL_SAVE_EPOCHS"
 echo "=================================================================="
 
@@ -130,6 +135,15 @@ eval_checkpoint() {
       --out "$trace_dir/queries.csv"
   fi
 }
+
+# =====================================================================
+# [Step 0] Re-generate clean qwen_qlora queries (kv_cache=auto, 3 seeds)
+# =====================================================================
+QWEN_CLEAN_MARKER="$COHORT/traces/qwen_qlora/.clean_kv_auto_verified"
+if [ "$RUN_QWEN_FIX" = "1" ] && [ ! -f "$QWEN_CLEAN_MARKER" ]; then
+  echo "=== [Step 0] Re-generating clean qwen_qlora queries (kv_cache=auto) ==="
+  bash "$SCRIPT_DIR/rerun_qwen_queries.sh"
+fi
 
 # =====================================================================
 # [Pre] Base completion losses on no_phi (for Task #5 & Jobs 1-2)
@@ -239,8 +253,13 @@ if [ ! -f "$J2_CKPT/train_log.json" ]; then
 fi
 eval_checkpoint "$J2_CKPT" "$J2_TRACE" "$DATA_NO_PHI" "$BASE_CACHE_NOPHI/llama_base_losses.json" "no" 17
 
-echo "=== [DECISION GATE CHECKPOINT after Job 0 + Task #5 + Job 1 + Job 2] ==="
+echo "=== [DECISION GATE CHECKPOINT after Step 0 + Job 0 + Task #5 + Job 1 + Job 2] ==="
 python paper/code/evaluate_plan_3day.py --cohort "$COHORT" --traces-plan "$TRACES_PLAN" --ckpt-plan "$CKPT_PLAN" --out "$RESULTS_PLAN"
+
+if [ "$STOP_AFTER_GATE" = "1" ]; then
+  echo "STOP_AFTER_GATE=1 set: pausing cleanly after Decision Gate (Step 0 + Job 0 + Task #5 + Job 1 + Job 2)."
+  exit 0
+fi
 
 # =====================================================================
 # [Job 3] with_phi QLoRA 20 epochs (seed=17), save ep 2,4,6,10,15,20

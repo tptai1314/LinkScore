@@ -184,6 +184,20 @@ def main():
     boot_nm = paired_indices(rng, len(nonmem_pids), 1000)
 
     # ------------------------------------------------------------------
+    # Table 0: Fixed Qwen2.5-7B QLoRA (kv_cache_dtype=auto, seeds 17,31,53)
+    # ------------------------------------------------------------------
+    qwen_rows = []
+    for seed in ["17", "31", "53"]:
+        tdir = args.traces_plan / "qwen_qlora_fixed" / seed
+        if not (tdir / "queries.csv").is_file():
+            continue
+        res = eval_single_trace(tdir, scorer, train_pids, absent_pids, nonmem_pids, cal_pids, pt_map, boot_tr, boot_nm, eval_phi=True)
+        _, _, ppl = read_train_meta(args.cohort / f"checkpoints_with_phi/qwen_qlora_{seed}")
+        qwen_rows.append({"setting": "qwen_qlora_fixed", "seed": seed, "util_ppl": ppl, **res})
+    if qwen_rows:
+        write_rows(args.out / "plan3day_table_qwen_fixed.csv", qwen_rows)
+
+    # ------------------------------------------------------------------
     # Table 1: Null Base Model vs Full FT vs QLoRA (seed 17)
     # ------------------------------------------------------------------
     null_rows = []
@@ -290,6 +304,8 @@ def main():
 
     # Print Decision Gate Summary
     print("\n================ 3-DAY PLAN DECISION GATE STATUS ================")
+    for r in qwen_rows:
+        print(f"[QWEN FIXED] {r['setting']:18s} s={r['seed']} | LS={r['linkscore']} CI=[{r['ls_lo']},{r['ls_hi']}] | PHI={r['phi']} | Wrong={r['wrong_rate']} | AbsFP={r['absent_fp']} | Parse>=2QI={r['parse_ge2_qi']} All4={r['parse_all4_qi']}")
     for r in null_rows:
         print(f"[NULL TABLE] {r['model']:22s} | LS={r['linkscore']} CI=[{r['ls_lo']},{r['ls_hi']}] | Wrong={r['wrong_rate']} | AbsFP={r['absent_fp']} | Parse>=2QI={r['parse_ge2_qi']} | PPL={r['util_ppl']}")
     for r in nophi_rows:
