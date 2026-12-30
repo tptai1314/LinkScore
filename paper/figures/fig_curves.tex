@@ -1,28 +1,7 @@
-
-% Data sources: results/budget_plot.csv, results/noise_plot.csv,
-% and results/adaptive_plot.csv, emitted by code/evaluate.py.
-\newcommand{\linkcurve}[5]{%
-  \begin{tikzpicture}
-  \begin{axis}[ls axis,width=.315\textwidth,height=43mm,
-      xlabel={#2},ylabel={Target fraction},xmin=#3,xmax=#4,ymin=0,ymax=1,
-      title={#1},title style={font=\footnotesize\bfseries}]
-    \IfFileExists{results/#5_plot.csv}{%
-      \addplot[ls series] table[col sep=comma,x=x,y=link]{results/#5_plot.csv};
-      \addplot[lsRed,dashed,semithick,mark=square*,mark size=1.4pt] table[col sep=comma,x=x,y=wrong]{results/#5_plot.csv};
-    }{%
-      \node[align=center,font=\footnotesize,text=lsGray] at
-        (rel axis cs:.5,.52) {Data pending};
-    }%
-  \end{axis}
-  \end{tikzpicture}}
 \begin{figure*}[!t]
 \centering
-\linkcurve{(a) Query budget}{Calls per target}{0}{32}{budget}\hfill
-\linkcurve{(b) Registry noise}{Perturbation probability}{0}{.4}{noise}\hfill
-\linkcurve{(c) Adaptive attacker}{Retained row fraction}{0}{1}{adaptive}
-\caption{\textbf{The three sweeps vary information available to the auditor.}
-Panels show the planned reporting axes for calls per target, registry cell
-perturbation, and partial-registry coverage under the adaptive policy. With data, circles show LinkScore and dashed squares show wrong-link rates.
-\IfFileExists{results/adaptive_plot.csv}{}{\placeholder}}
+\includegraphics[width=\textwidth]{figures/fig4_curves.pdf}
+\caption{\textbf{Sensitivity sweeps on Llama-3.2-3B-Instruct full fine-tuning (three-seed means $\pm$ SD, $h=0.75$).}
+\textbf{(a)}~Query budget $q \in \{1..32\}$ ($\eta=0.10$): \texttt{Sum-LLR} (plum) stabilizes linkage and cuts wrong links by $>2\times$ vs.\ max-over-calls. \textbf{(b)}~Registry noise $\eta \in [0, 0.40]$ ($q=8$, three registry draws/seed). \textbf{(c)}~Adaptive vs.\ static querying across partial retention ($q=8$), lifting linkage ($+0.8$ to $+2.8$\,pp) while cutting wrong links ($4.7$--$7.1$\,pp).}
 \label{fig:curves}
 \end{figure*}

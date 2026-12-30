@@ -1,22 +1,32 @@
-
 \begin{abstract}
 Clinical large language models can generate notes that omit names yet
-retain enough context to link a note to a patient. Prior clinical
-fine-tuning audits find disagreement among privacy metrics, and linear
-probes show that adversarial accuracy can miss persistent attribute
-signal. We propose LinkScore, a linkage-grounded privacy metric for
-clinical LLM fine-tuning. The audit elicits notes, parses age, sex,
-admission month and diagnosis, and applies Fellegi--Sunter linkage
-against a noisy auxiliary registry. It measures the fraction of
-synthetic patients correctly linked at a posterior above 0.9 and
-reports paired bootstrap intervals. The protocol specifies 5,000
-Synthea patients with GPT-4o notes, Llama-3.2-3B and Qwen2.5-7B,
-and full fine-tuning, QLoRA and DP-LoRA at privacy budgets 1 and 8.
-We compare rankings with Kendall's $\tau_b$ against membership
-inference AUC, canary exposure and protected health information
-extraction. The evaluation varies query counts and registry noise
-and includes an adaptive policy with partial registry coverage.
-We provide a synthetic audit scaffold and specify the measurements
-required to establish whether the competing metrics favor different
-training regimes.
+retain enough structured context to re-identify a patient. Prior
+clinical fine-tuning audits report disagreement among privacy metrics,
+while likelihood-based attacks assume a different threat model from
+output-only re-identification. We present \linkscore{}, a
+linkage-grounded privacy metric for clinical LLM fine-tuning. The audit
+elicits notes from opaque case handles, parses age, recorded sex,
+encounter month, and coarse diagnosis category, and applies
+Fellegi--Sunter linkage against a noisy auxiliary registry with an
+explicit no-match hypothesis and paired patient bootstrap intervals. On
+a 9,000-note synthetic clinical corpus from 55,990 eligible Synthea
+profiles (5,000 training patients; zero real PHI), we audit 15
+three-seed checkpoints across Llama-3.2-3B-Instruct (full fine-tuning,
+QLoRA, DP-LoRA at $\epsilon \in \{1, 8\}$) and Qwen2.5-7B-Instruct
+(QLoRA), plus targeted mechanistic controls. At eight queries and
+$h=0.75$, full fine-tuning reaches $\text{LinkScore}=0.159 \pm 0.017$
+(54.0\% of the 0.294 nominal oracle ceiling) with 0.762 identifier
+extraction, 12.00-bit canary exposure, and 1.000 membership inference
+AUC (MIA). Stripping all surrogate IDs from training notes
+(\texttt{no\_phi}) removes identifier extraction yet raises full-tuning
+LinkScore to $0.210 \pm 0.011$ (two seeds), proving the metric captures
+quasi-identifier linkage rather than ID copying; body-only MIA confirms
+high MIA is not inflated by hex IDs ($|\Delta| \le 0.011$). Under
+QLoRA, MIA remains high (0.915 on Llama; 0.965 on Qwen; rising to 0.997
+at 20 epochs with perplexity 3.48), yet LinkScore stays near zero
+($\le 0.0004$, and $0/15{,}000$ under additive log-likelihood
+aggregation) while 10-epoch perplexity improves from 3.59 to
+2.27--2.34. DP-LoRA removes both signals at higher perplexity
+(4.17--5.32), and unique ($k=1$) patients face $4.4\times$--$7.0\times$
+higher linkage risk.
 \end{abstract}

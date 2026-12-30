@@ -1,12 +1,10 @@
-# LinkScore manuscript
+# LinkScore Manuscript
 
-The anonymized ACL-format protocol draft builds from main.tex. The evidence needed for an empirical submission remains pending. The current PDF labels the hypothetical reversal, placeholder table, and planned curve axes.
+Anonymized ACL-format empirical manuscript built from `main.tex`.
 
-- sections and appendix contain the manuscript source.
-- figures contains the shared TikZ and PGFPlots style, six figure files, and the manuscript table.
-- code contains the synthetic evaluation scaffold, three RQ configurations, a fixture check, and the input contract.
-- results is the import location for completed synthetic evaluation outputs. Fixture CSVs stay outside this directory.
-- audit contains the plan fidelity, novelty search, citation, figure, venue, method, reviewer and submission records.
-- figure_previews contains 150-dpi previews from the compiled manuscript. reference_figures contains 110-dpi reference page renders for local comparison. Reference renders and internal audits are working materials and do not belong in a public or submission package.
+- `sections/` and `appendix/` contain the main manuscript and supplementary appendices.
+- `figures/` contains the shared TikZ/PGFPlots styles, architecture diagrams, sensitivity curves, and Table 1 (`pgfplots_results.tex`).
+- `code/` contains the synthetic cohort generator, note validation harness, training scripts (Full FT, QLoRA, patient-level DP-LoRA), vLLM trace collector, RQ1--RQ3 evaluation scripts, CPU calibration/aggregation diagnostics, and offline fixture verification (`smoke.py`).
+- `results/` stores the verified CSV outputs from the 12 official Llama-3.2-3B-Instruct checkpoints (`main.csv`, `rq1_decisions.csv`, `rq2_decisions.csv`, `rq3_decisions.csv`, $k$-anonymity and clinical subgroup tables, and `plan3day/cpu_*.csv`).
 
-Build from this directory using `latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex`. On MiKTeX, put Perl on PATH. This build used the local Git for Windows Perl.
+Build from this directory with `pdflatex main.tex && bibtex main && pdflatex main.tex && pdflatex main.tex` (or `latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex`).

@@ -1,0 +1,4 @@
+model,seed,util_ppl,mia,mia_tpr_1pct,mia_test_fpr,exposure,linkscore,ls_lo,ls_hi,wrong_rate,abstain_rate,fdr,absent_fp,phi,parse_ge2_qi,parse_all4_qi
+llama_base_null,17,12.4176,0.50046,0.0002,0.001,1.318,0.0,0.0,0.0,0.0036,0.9964,1.0,0.001,0.0,0.45363,0.00722
+llama_full_with_phi,17,3.5848,0.99996,0.9998,0.014,11.9938,0.1398,0.1298,0.14881,0.514,0.3462,0.78617,0.743,0.7162,0.96357,0.947
+llama_qlora_with_phi,17,2.2704,0.91634,0.347,0.013,1.9302,0.0,0.0,0.0,0.7956,0.2044,1.0,0.795,0.0,0.99995,0.98923

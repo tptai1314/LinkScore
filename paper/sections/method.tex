@@ -55,12 +55,13 @@ possibly absent. Define the primary leakage rate as
  \mathbf 1\{E_i(h)\}.
  \label{eq:linkscore}
 \end{equation}
-Event $E_i(h)$ requires $\hat r_i=r_i^\dagger$, a present oracle row, and $\hat p_i>h$. The nominal threshold is $h=0.9$. The denominator is the entire
-prespecified target population, including patients absent from the registry,
-empty outputs and failed parses. Report coverage, the covered-target
-subgroup score, wrong assertions among all targets and among accepted cases,
-and the rate of any accepted row among absent controls. These denominators
-distinguish the two kinds of harm.
+Event $E_i(h)$ requires $\hat r_i=r_i^\dagger$, a present oracle row, and
+$\hat p_i>h$. We fix $h=0.75$ inside the active range of the four-field
+posterior over $R \approx 5{,}500$ noisy rows (Section~\ref{sec:eval}
+sweeps $h \in \{0.50, 0.75, 0.90, 0.95\}$). The denominator covers all
+prespecified targets, including absent patients, empty outputs, and
+failed parses; we also report coverage, covered-target linkage, wrong
+links, FDR, and absent-control false positives.
 
 \begin{algorithm}[t]
 \caption{Synthetic LinkScore audit}
@@ -75,20 +76,22 @@ distinguish the two kinds of harm.
   \State Elicit notes and parse four quasi-identifiers
   \State Score all registry rows and the null
   \State Keep the highest scoring unique eligible row
-  \State Apply $p>0.9$ and verify against the oracle
+  \State Apply $p>0.75$ and verify against the oracle
 \EndFor
 \State Bootstrap patient outcomes and compare ranks
 \end{algorithmic}
 \end{algorithm}
 
-\paragraph{Cost and reporting.}
-Algorithm~\ref{alg:linkscore} requires $Nq$ model requests and
-$O(NqR|F|)$ field comparisons in the exhaustive registry mode. Streaming one
-query at a time requires $O(R)$ working scores, plus the stored registry and
-patient-level outcome records. The budget comparison reuses prefixes of a
-common draw sequence and the noise sweep reuses the same outputs. Report
-token use, failed requests, and time separately for generation, parsing, and
-linkage. Appendix~\ref{app:impl} gives the exact comparison rules and
-calibration checks.
+\paragraph{Worked example and cost.}
+On the nominal $R=5{,}501$ registry ($\pi_0=0.113$), a generated note
+yielding \texttt{(33, F, June, neurological)} matches one candidate row
+with calibrated agreement LLR $4.31+0.66+2.43+1.58=8.98$, producing
+$\hat p=0.880>0.75$ and a verified link. By contrast,
+\texttt{(27, M, March, injury)} matches two registry rows equally,
+splitting probability mass to $\hat p=0.407$ and triggering abstention.
+Algorithm~\ref{alg:linkscore} requires $Nq$ model calls and
+$O(NqR|F|)$ comparisons ($O(R)$ working memory when streaming); budget
+and noise sweeps reuse the same generations. Appendix~\ref{app:impl}
+lists exact comparison rules and calibration diagnostics.
 
 

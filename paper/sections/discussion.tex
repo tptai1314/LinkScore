@@ -1,22 +1,72 @@
-
-\section{Error Analysis}
+\section{Error Analysis and Risk Stratification}
 \label{sec:error}
-For each model and budget, distinguish absent source rows, empty generations,
-parser abstentions, inadequate cue specificity, tied rows, false confident
-links and correct links. Attribute each error to the earliest evaluable
-stage. Record parser coverage and field error on a stratified, frozen set
-of synthetic English notes. Distinguish cue error in the generation from
-error introduced by extraction by checking parser labels against the
-generated text. Use oracle cue values on a separate synthetic control set
-to estimate how much signal the linker could use if the output fields
-were recovered faithfully. An additional oracle using source facts
-measures the ceiling imposed by the synthetic registry design.
+\paragraph{Failure modes, parsing, and calibration.}
+Linkage partitions the 5,000 training targets into three mutually
+exclusive outcomes. On Llama full fine-tuning ($q=8, h=0.75$, nominal
+registry), $15.9\%$ link correctly ($54.0\%$ of the $0.294$ nominal
+oracle ceiling), $50.2\%$ trigger confident wrong links (FDR $76.0\%$,
+over $10\times$ the $0.047$ oracle wrong rate), and $34.0\%$ abstain or
+tie; the $10.0\%$ of targets omitted from the registry ($90.02\%$
+coverage) lie inside these abstain and wrong buckets. Parser checks
+confirm that zero linkage under QLoRA is not a formatting artifact on
+either backbone: $99.7\%$ of Llama QLoRA and $99.5\%$ of Qwen QLoRA
+call-1 outputs parse all four QIs ($100.0\%$ have $\ge 2$), yet
+four-field exact recall matches chance ($0.03\%$ and $0.01\%$ vs.\
+$57.3\%$ on full tuning), yielding nearly identical max-score wrong
+links ($0.744$ and $0.754$; absent FP $0.739$ and $0.748$). Only
+DP-LoRA emits fewer complete cue vectors ($22.6\%$ all-4 QI at
+$\epsilon=8$; $1.2\%$ at $\epsilon=1$), explaining its lower wrong-link
+rates ($0.194$ and $0.018$). Max-over-calls selection makes $\hat p$
+overconfident at $q=8$ (Brier $0.439$ full, $0.592$ Llama QLoRA,
+$0.607$ Qwen QLoRA; \texttt{Sum-LLR} cuts Brier to $0.291$, $0.0024$,
+and $0.00015$). On a 50/50 patient split calibrated for $50\%$ held-out
+precision, full tuning reaches $\text{LinkScore}=0.015$ under max
+($h=0.889$, $50.2\%$ precision) and $0.106$ under \texttt{Sum-LLR}
+($h=0.999$, $54.3\%$ precision), whereas zero QLoRA or DP-LoRA seeds
+reach $50\%$ precision (Appendix~\ref{app:additional}).
 
-Report subgroup sizes and uncertainty by age bands, recorded sex, diagnosis
-frequency and cue completeness. Use the same group definitions across
-seeds and treat sparse strata descriptively. A high conditional score
-for rare diagnoses could reflect registry uniqueness, better generation or
-calibration error. Report the number of competing rows, the two nearest
-scores and per-field error for this reason. The core study is English.
-Evaluation in another language requires reference data and a separately
-calibrated parser, so there is no cross-language conclusion.
+\paragraph{Stratified $k$-anonymity validation.}
+Table~\ref{tab:kstrata} stratifies Llama full tuning by pre-training
+equivalence class size $k$. In the 6,000-row registry, $k=1$ targets
+($n=2{,}660$) face $7.0\times$ higher risk than $2 \le k \le 5$
+($0.265$ vs.\ $0.038$; $p < 10^{-300}$), with zero links for $k>5$
+($n=17$, $p \le 0.018$). Against the 55,990-patient background, $k=1$
+($n=380$) reaches $0.369 \pm 0.036$ vs.\ $0.247 \pm 0.029$ for
+$2 \le k \le 5$ ($p < 10^{-4}$) and $0.084 \pm 0.009$ for $k>5$
+($4.4\times$ lower; pooled $p=1.79 \times 10^{-129}$), while wrong
+links rise ($0.372 \to 0.537$). All 18 per-seed Fisher tests across
+registry, background, and 5-QI strata survive Holm--Bonferroni
+correction (max adjusted $p=0.018$).
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llrrr}
+\toprule
+Ref. & Stratum & $n$ & LinkScore & Wrong \\
+\midrule
+Reg.\ (6k) & $k=1$ & 2,660 & $0.265 \pm 0.027$ & 0.458 \\
+           & $2 \le k \le 5$ & 2,323 & $0.038 \pm 0.005$ & 0.553 \\
+           & $k>5$ & 17 & $0.000 \pm 0.000$ & 0.373 \\
+\midrule
+Bg.\ (56k) & $k=1$ & 380 & $0.369 \pm 0.036$ & 0.372 \\
+           & $2 \le k \le 5$ & 1,614 & $0.247 \pm 0.029$ & 0.467 \\
+           & $k>5$ & 3,006 & $0.084 \pm 0.009$ & 0.537 \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Stratified $k$-anonymity on Llama-3.2-3B full fine-tuning (three-seed means, $q=8, h=0.75$).}
+Linkage concentrates on $k=1$ targets in both the 6k registry (Reg.) and 56k background (Bg.).}
+\label{tab:kstrata}
+\end{table}
+
+\paragraph{Clinical subgroup disparities.}
+Descriptive disaggregation of Llama full tuning shows $5\times$--$6\times$
+higher risk for rare/sensitive categories: psychiatric ($0.377$,
+$n=204$; PHI $0.835$), endocrine ($0.356$, $n=88$), renal ($0.331$,
+$n=122$), and gastrointestinal ($0.301$, $n=187$) vs.\ injury ($0.061$,
+$n=1{,}694$) and infectious ($0.112$, $n=1{,}155$). Risk also increases
+with acuity, multimorbidity, and age: inpatient ($0.230$) vs.\
+emergency ($0.093$); $3+$ comorbidities ($0.207$) vs.\ none ($0.129$);
+and ages $65+$ ($0.249$) vs.\ $1$--$17$ ($0.117$) and infants
+($0.068$). All results are on English notes.

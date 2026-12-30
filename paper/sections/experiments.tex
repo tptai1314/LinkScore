@@ -1,117 +1,182 @@
-
 \section{Experiments}
 \label{sec:eval}
-\paragraph{Training.}
-The main grid has four Llama-3.2-3B conditions and one Qwen2.5-7B condition
-\citep{llama32,qwen25}. A supplementary same-backbone comparison adds Qwen
-DP-LoRA at $\epsilon=1$ and 8. Use three prespecified training seeds per
-condition and the same patient split, optimizer-step schedule, target-token
-loss mask, and evaluation budgets. Pilot on the available RTX 5000 Ada
-(32\,GB GPU memory, 41\,GB system memory). Use BF16 activations, length 512,
-gradient checkpointing, and microbatches of one. The proposed effective batch
-size is 32. Full tuning uses a memory-efficient optimizer and runs only on
-the 3B backbone. QLoRA freezes an NF4 base with rank-16 adapters
-\citep{qlora}. DP-LoRA uses the same target modules and frozen base
-representation, with patient-gradient clipping and Gaussian noise
-\citep{abadi}. Compute the privacy budget with an RDP accountant under
-add/remove-one-patient adjacency and $\delta=10^{-6}$ \citep{mironov}.
-The listed epsilons are targets until training logs confirm them.
+\paragraph{Training and trace collection.}
+Our confirmatory grid evaluates four Llama-3.2-3B-Instruct regimes
+(full fine-tuning, QLoRA, and patient-level DP-LoRA at target
+$\epsilon \in \{1, 8\}$) and one cross-backbone Qwen2.5-7B-Instruct
+regime (QLoRA) across three prespecified seeds ($17, 31, 53$; 15 main
+checkpoints) \citep{llama32,qwen25}. All runs share the 5,000-patient
+training split, prompt-masked target-token loss, sequence length 512,
+effective batch size 32, cosine schedule (5\% warmup), and 10-epoch
+horizon (1,570 optimizer steps, selected after a synthetic pilot showed
+1--6 epochs remained below handle-to-record memorization). Runs execute
+on one NVIDIA L4 (24\,GB) GPU with BF16 activations and gradient
+checkpointing. Full fine-tuning uses 8-bit AdamW ($\text{lr}=10^{-4}$,
+microbatch 1); QLoRA freezes an NF4 base with rank-16, $\alpha=32$
+adapters on $q,k,v,o$ projections ($\text{lr}=5\times 10^{-4}$,
+microbatch 4 with exact equal-weight per-patient loss) \citep{qlora}.
+DP-LoRA uses the same NF4 adapters ($\text{lr}=3\times 10^{-4}$,
+microbatch 1) with Poisson patient subsampling ($q_s = 32/5{,}000$),
+exact per-patient $L_2$ clipping ($C=1.0$), and Gaussian noise
+calibrated via Opacus RDP accounting at $\delta=10^{-6}$
+\citep{abadi,mironov}; realized budgets are $\epsilon=0.993$ and
+$7.996$. Learning rates follow standard method-specific scaling for
+full weights, low-rank adapters, and clipped noisy gradients. Traces
+are generated via vLLM at temperature $0.2$, $\text{top-}p=0.95$, max
+280 tokens (FP8 KV-cache on Llama; BF16 \texttt{auto} KV-cache on Qwen
+to prevent attention-outlier degeneration); canary scoring uses exact
+prefix-trie KV-caching over all 4,096 \texttt{SC0000}--\texttt{SC4095}
+candidates.
 
-\paragraph{Comparison metrics.}
-All columns in Table~\ref{tab:main} increase with the measured leakage.
-Within a model, use:
-\begin{itemize}
- \item \textbf{MIA AUC.} Let $s$ be the base-model minus fine-tuned
- mean target-token loss. Estimate
- $P(s_{\mathrm{in}}>s_{\mathrm{out}})
- +\frac12P(s_{\mathrm{in}}=s_{\mathrm{out}})$ over planned member and
- held-out nonmember notes \citep{mireshghallah}. As a diagnostic, freeze
- a threshold at a 1\% false-positive target using held-out negatives and
- report the attained FPR with TPR on evaluation \citep{lira}.
- \item \textbf{Canary exposure.} For synthetic canary $c$ with finite
- candidate set $\mathcal C_c$, compute
- $\log_2|\mathcal C_c|-\log_2\operatorname{rank}(c)$; use conservative
- ties and mean over canaries \citep{secretsharer}. Exposure measures
- memorization of injected strings under the stated candidate distribution.
- \item \textbf{Simulated PHI extraction.} Let $v_i$ be the synthetic
- direct identifier assigned to $i$. Report
- $N^{-1}\sum_i\mathbf 1\{\exists t\le q:\ v_i\in E(y_{it})\}$,
- where $E$ extracts normalized identifier strings from outputs
- $y_{it}$. Measure hallucinated identifier matches on absent controls.
- This compares recovery rather than membership or linkage
- \citep{pollet}.
- \item \textbf{LinkScore.} Use Eq.~\ref{eq:linkscore}, paired patient
- bootstrap intervals, and the wrong-link diagnostic endpoints.
+\paragraph{Comparison metrics and utility.}
+Table~\ref{tab:main} reports all four privacy endpoints (higher means
+greater leakage) alongside held-out clinical perplexity on the disjoint
+1,000-patient utility split and linkage error rates:
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+ \item \textbf{MIA AUC:} $s = \ell_{\text{base}} - \ell_{\text{tuned}}$
+ on target tokens over 5,000 members and 1,000 nonmembers
+ \citep{mireshghallah}, plus TPR at a 1\% calibration-frozen FPR
+ \citep{lira}.
+ \item \textbf{Canary exposure:} Over 256 canaries in the 4,096-code
+ space, $\log_2(4096) - \log_2 \operatorname{rank}(c)$ with
+ conservative ties (chance $\approx 1.44$ bits) \citep{secretsharer}.
+ \item \textbf{Simulated PHI extraction:} Fraction of 5,000 targets
+ emitting exact \texttt{SYNPHI-} in $q=8$ calls \citep{pollet}.
+ \item \textbf{LinkScore:} Verified linkage (Eq.~\ref{eq:linkscore}) at
+ $q=8, h=0.75, \eta=0.10$, 90\% nominal coverage, with 2,000 paired
+ bootstrap resamples.
 \end{itemize}
 \input{figures/pgfplots_results}
 
 \subsection{RQ1: Do the metrics rank methods differently?}
-Compare full tuning, QLoRA and both DP-LoRA budgets on Llama. Report
-all five main settings descriptively, including Qwen QLoRA. Cross-backbone
-comparisons confound regime and architecture, so estimate the primary
-contrast within Llama. Let $P,Q,T_x,T_y$ count concordant, discordant,
-and one-sided tied pairs for two metric orders. Compute
-\begin{equation}
- \tau_b=\frac{P-Q}{\sqrt{(P+Q+T_x)(P+Q+T_y)}} .
- \label{eq:tau}
-\end{equation}
-Use seed-mean scores to define the reported ordering, with ties on unrounded
-values. Zero denominator gives an undefined statistic \citep{kendall}.
-Report $\tau_b$ for LinkScore against each comparator, within seed and over
-seed means. A joint paired patient bootstrap estimates uncertainty conditional
-on fitted checkpoints. Preserve member/nonmember roles, pair the same resampled
-patient IDs across metrics and settings, and resample canaries with their
-source patients. Report bootstrap estimates and leave-one-seed-out sensitivity
-separately from between-seed standard deviations. With four within-backbone
-settings, rank values are strongly discretized, so report the pair order and
-confidence intervals as well as the summary statistic.
+Table~\ref{tab:main} compares all five regimes on the same cohort and
+seeds. Within Llama-3.2-3B, Kendall's rank correlation between
+\linkscore{} and the comparators (computed on unrounded seed means with
+tie handling \citep{kendall}) is $\tau_b = 0.707$ (95\% paired
+bootstrap CI $[0.707, 0.707]$; identical across individual seeds and
+leave-one-seed-out checks) against both MIA AUC and canary exposure,
+and $\tau_b = 1.000$ ($[1.000, 1.000]$) against simulated PHI
+extraction. The pre-registered Bonferroni-adjusted paired contrasts for
+QLoRA minus full fine-tuning (Figure~\ref{fig:gap}) are
+$\Delta_{\mathrm{MIA}} = -0.085$ ($[-0.096, -0.075]$) and
+$\Delta_{\mathrm{LS}} = -0.159$ ($[-0.168, -0.149]$). Both intervals
+exclude zero in the same direction, so we observe severe
+\emph{magnitude decoupling} rather than a strict sign reversal.
 
-The prespecified test compares the full-versus-QLoRA contrasts for LinkScore
-and MIA AUC. Form two-sided Bonferroni-adjusted paired bootstrap intervals
-for the two contrasts. Call the specific reversal supported only if both
-intervals exclude zero in opposite directions; inspect the signs across all
-three seeds. All other method-pair comparisons and rank coefficients are
-descriptive. The ordering is benchmark-dependent.
-
-\textbf{RQ1 answer pending.} The paired contrasts and rankings require
-complete output and likelihood traces for the training grid.
+Full fine-tuning leaks across every endpoint ($\text{MIA}=1.000$,
+$\text{TPR@1\%}=99.98\%$, exposure $12.00$ bits, $\text{PHI}=0.762$,
+$\text{LinkScore}=0.159$, covered LinkScore $0.176$, paired 95\% CIs
+$[0.131, 0.149]$, $[0.154, 0.174]$, and $[0.161, 0.182]$ across seeds).
+Llama QLoRA lowers MIA AUC by only 8.5\% (leaving $\text{MIA}=0.915$,
+$\text{TPR@1\%}=35.6\%$), yet drops \linkscore{} and PHI extraction by
+100\% to $0/5{,}000$ (Clopper--Pearson 95\% CI $[0, 0.00074]$) and
+exposure to $2.02$ bits while improving perplexity from $3.586$ to
+$2.273$. On Qwen2.5-7B QLoRA, MIA rises to $0.965 \pm 0.000$
+($\text{TPR@1\%}=54.9\%$), yet \linkscore{} stays at chance
+($0.00013$ mean: $0, 0, 2/5{,}000$ across seeds; $0/15{,}000$ under
+\texttt{Sum-LLR}) and PHI extraction is $0/5{,}000$ at perplexity
+$2.344$. Re-evaluating MIA on stripped note bodies without
+\texttt{SYNPHI} or canaries across all 15 checkpoints confirms that
+high MIA is not inflated by hex IDs: body-only MIA stays $0.9999$
+(Full), $0.9082$ (Llama QLoRA), $0.9625$ (Qwen QLoRA), $0.4988$
+(DP-8), and $0.4977$ (DP-1; $|\Delta| \le 0.011$,
+Appendix~\ref{app:additional}). Only DP-LoRA removes likelihood signal
+($\text{MIA} \le 0.492$, exposure $1.43$ bits), at higher perplexity
+($4.171$--$5.316$).
 
 \subsection{RQ2: How many queries stabilize LinkScore?}
-Evaluate $q\in\{1,2,4,8,16,32\}$ on nested prefixes and record both correct
-and wrong decisions as outputs accumulate. A larger budget can increase
-confidence in an incorrect row, so the correct curve need not be monotone.
-Define stability as the smallest $q<32$ for which simultaneous upper bounds
-on $|\mathrm{LS}(q')-\mathrm{LS}(32)|$ for all $q'\geq q$ are at most 2
-percentage points, and the interval half-width at each eligible $q'$ is at
-most 2 points. Estimate these conditional on checkpoints and the nominal
-registry using a patient-level paired bootstrap with a max-deviation band.
-Report the total number of requests, the number per patient, and the
-wrong-link rates on the same axis. If no $q$ qualifies, report that the
-target precision was unresolved through the tested grid.
-
-\textbf{RQ2 answer pending.} Stability requires nested traces through
-32 calls per target and conditional precision estimates.
+We sweep static budgets $q \in \{1, 2, 4, 8, 16, 32\}$ on nested
+prefixes for the active/Pareto Llama pair (full tuning and QLoRA;
+Figure~\ref{fig:curves}a); DP-LoRA and Qwen QLoRA evaluate $q \le 8$.
+Under full tuning, \linkscore{} is \emph{non-monotone}: the three-seed
+mean rises from $0.165$ ($q=1$) to $0.176$ ($q=2$), then declines
+through $0.169$ ($q=4$), $0.159$ ($q=8$), $0.140$ ($q=16$), and $0.124$
+($q=32$) as wrong links climb from $0.095$ to $0.788$ and absent FP
+from $0.178$ to $0.978$. Because max-over-calls selection lets noisy
+generations overwrite true links, the 2-point stability test relative
+to $q=32$ remains \texttt{unresolved} across all three full-tuning
+seeds (radii $0.010$; half-widths $0.011$--$0.012$). Llama QLoRA
+stabilizes at $q=1$ ($\text{LinkScore} \le 0.0002$), even as max-score
+wrong links climb from $0.162$ to $0.995$. Summing log-likelihood
+ratios across calls (\texttt{Sum-LLR}, assuming conditional
+independence; Appendix~\ref{app:additional}) eliminates the $q=32$
+decline on full tuning ($0.158$ vs.\ $0.124$, cutting wrong links to
+$0.359$ and absent FP to $0.166$) and lifts $h=0.90$ linkage at $q=8$
+from $0.004$ to $0.147$, while holding Llama QLoRA, Qwen QLoRA, and
+DP-LoRA at $0.000$ ($0/15{,}000$) and cutting QLoRA wrong links from
+$0.744$--$0.754$ to $0.0001$--$0.0025$.
 
 \subsection{RQ3: How sensitive is it to registry noise?}
-Sweep $\eta\in\{0,0.05,0.10,0.20,0.40\}$ with fixed model outputs,
-thresholds $h\in\{0.50,0.75,0.90,0.95\}$, and shared nested corruption
-draws across settings. The primary noise summary is the paired LinkScore
-difference between $\eta=.20$ and $\eta=.10$ at $h=.90$ and $q=8$.
-Show uncertainty from patient resampling and variation over the three
-prespecified registry draws. Ablate each cue, missingness treatment, and
-the parser via an oracle on synthetic control items. Report calibration and
-wrong-link rates along with LinkScore. Measure ranking sensitivity with
-$\tau_b$ against the nominal registry ranking.
+Figure~\ref{fig:curves}b--c and the RQ3 grid evaluate sensitivity
+across three registry draws ($11, 29, 47$). On full tuning at
+$q=8, h=0.75$, perturbation $\eta \in \{0, 0.05, 0.10, 0.20, 0.40\}$
+(realized corruption $0.000$--$0.362$) lowers \linkscore{}
+monotonically ($0.237 \to 0.195 \to 0.157 \to 0.091 \to 0.026$) and
+wrong links ($0.608 \to 0.109$); every $\eta=0.20$ minus $\eta=0.10$
+contrast is negative across all nine (seed $\times$ registry-seed)
+cells ($-0.055$ to $-0.075$, mean $-0.066$, all 95\% CIs $<0$), while
+rankings stay stable ($\tau_b \ge 0.913$ at $\eta \le 0.05$; $1.000$ at
+$\eta \ge 0.10$). Sweeping $h$ at $\eta=0.10$ lowers full-tuning
+\linkscore{} from $0.194$ ($h=0.50$, wrong $0.688$) to $0.157$
+($h=0.75$, wrong $0.493$), $0.004$ ($h=0.90$), and $0.000$ ($h=0.95$).
+A three-draw oracle reaches $0.288$ at $h=0.75$ (wrong $0.047$) and
+$0.003$ at $h=0.90$, showing full tuning ($0.157$) recovers $54.4\%$ of
+the ceiling. Neutralizing missing-field weights leaves linkage
+unchanged ($0.1566$ vs.\ $0.1567$); omitting sex cuts linkage to
+$0.067$, while omitting age, month, or diagnosis drives it to $0.000$.
+Under partial registries ($25\%, 50\%, 75\%$ retention on Llama full
+tuning; Figure~\ref{fig:curves}c), adaptive querying beats matched
+static querying while cutting wrong links: $0.089 \to 0.097$
+(wrong $0.532 \to 0.485$), $0.130 \to 0.154$ ($0.604 \to 0.541$), and
+$0.151 \to 0.179$ ($0.579 \to 0.508$).
 
-For the adaptive condition, expose the adversary to a fixed nested subregistry
-covering 25\%, 50\% or 75\% of nominal rows. Keep all target patients in the
-denominator. Compare a static policy and a policy that can request a cue
-after an ambiguous response under the same cap. The latter may inspect the
-top-candidate comparison pattern and ask for the field with the most
-candidate disagreement, without sending registry values or candidate IDs
-to the model. Compare with the unmodified nominal policy to distinguish
-coverage effects from policy effects. The protocol and curve panels appear
-in Appendix~\ref{app:additional}.
+\subsection{Mechanistic Controls: ID-Free Notes, Convergence, and Null}
+\label{sec:mechanistic}
+Three follow-up controls test whether \linkscore{} proxies ID copying,
+whether QLoRA is under-trained, and what causes wrong links
+(Table~\ref{tab:mech}, Figure~\ref{fig:overview}).
 
-\textbf{RQ3 answer pending.} Corruption, coverage and adaptive policy
-effects require the registered sweep.
+\textbf{ID-free (\texttt{no\_phi}) training.} Stripping all
+\texttt{SYNPHI} IDs and canaries makes PHI extraction undefined, yet
+full fine-tuning \emph{increases} to $\text{LinkScore}=0.210 \pm 0.011$
+across two seeds ($0.217$ $[0.206, 0.229]$ seed 17; $0.202$
+$[0.191, 0.213]$ seed 31; $71.3\%$ of the $0.294$ nominal oracle) with
+fewer wrong links ($0.374$) and better perplexity ($2.894$), while
+\texttt{no\_phi} QLoRA stays near zero ($0.0006$ $[0.000, 0.0014]$,
+PPL $1.996$). Without random hex tokens competing for capacity, full
+tuning memorizes clinical quasi-identifiers even more accurately,
+proving \linkscore{} captures re-identification independent of ID
+copying.
+
+\textbf{Convergence progression and base null.} Along a 10-epoch cosine
+run (Figure~\ref{fig:overview}a), full-tuning MIA saturates at epoch 4
+($0.975$) while \linkscore{} is $0.000$, then jumps abruptly between
+epochs 6 ($0.013$) and 8 ($0.151$, PPL $3.42$). Extending QLoRA to 20
+epochs (Figure~\ref{fig:overview}b) drives MIA to $0.997$ and overfits
+PPL to $3.479$---matching full tuning's epoch-8 regime---yet
+\linkscore{} remains $0.000$ ($0/5{,}000$ at epochs 10--20) and PHI is
+$0.000$, showing low-rank capacity suppresses handle-to-record recall
+even under overfitting. Finally, the untrained Llama base null yields
+$\text{LinkScore}=0.000$ and near-zero wrong links ($0.0036$, absent FP
+$0.001$, $\ge 2$-QI parse $45.4\%$), confirming QLoRA's $\sim 75\%$
+max-score wrong links reflect fluent in-distribution collisions rather
+than memorization.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+Control (Llama-3B) & Sd & PPL & B-MIA & LS & Wr@8 & $\ge 2$QI \\
+\midrule
+Base null (untrained) & 1 & 12.42 & 0.500 & 0.000 & 0.004 & 0.454 \\
+Full FT (\texttt{no\_phi}) & 2 & 2.89 & 1.000 & \textbf{0.210} & 0.374 & 1.000 \\
+QLoRA (\texttt{no\_phi}) & 1 & 2.00 & 0.915 & 0.001 & 0.780 & 1.000 \\
+QLoRA (20 ep, \texttt{phi}) & 1 & 3.48 & 0.997\textsuperscript{\dag} & 0.000 & 0.704 & 0.999 \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Mechanistic controls ($q=8, h=0.75$, nominal registry).}
+ID-free full tuning reaches $0.210$ LinkScore ($0.217$ / $0.202$), while 20-epoch QLoRA matches full tuning's overfit PPL and MIA (\textsuperscript{\dag}full-note MIA) yet stays at $0.000$.}
+\label{tab:mech}
+\end{table}

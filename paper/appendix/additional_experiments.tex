@@ -1,26 +1,173 @@
-
-\section{Additional Experiments}
+\section{Additional Experiments and Mechanistic Controls}
 \label{app:additional}
-Figure~\ref{fig:setup} summarizes the inputs and outputs.
-Figure~\ref{fig:curves} shows the budget, noise, and adaptive sweeps.
-The two Qwen DP-LoRA replications use the same cohorts and registry draws.
+Figure~\ref{fig:setup} summarizes the paired evaluation architecture,
+and Figure~\ref{fig:curves} plots the query-budget, registry-noise, and
+adaptive-attacker sweeps on Llama-3.2-3B full fine-tuning.
 
-\paragraph{Controls and ablations.}
-Run the fixed policy on untuned checkpoints and use a shuffled oracle
-to detect accidental matches. Compare source facts, parsed cues, and
-independently verified output cues. Drop each field in turn, test a
-demographics-only registry, and neutralize unavailable evidence.
-Report overall and covered-target scores alongside usable and attempted
-calls. Timeouts count as attempts. Contextual inference can occur
-without verbatim overlap \citep{staab}. Our case handles omit identifying
-facts of the kind used in conditioned probing \citep{propile}.
+\paragraph{Training-horizon and decoding pilot.}
+Prior to freezing the 15-checkpoint grid, synthetic pilots evaluated
+training horizons from 1 to 12 epochs and decoding temperatures
+$T \in \{0.0, 0.2, 0.4, 0.8\}$. At 1 epoch (157 steps) and 6 epochs
+(942 steps, $\text{lr}=6\times 10^{-5}$), full fine-tuning reached high
+MIA AUC ($0.994$) and moderate canary exposure ($4.69$ bits) because
+teacher-forced body loss dropped ($0.293$ vs.\ $0.808$ on nonmembers),
+yet first-15-token loss immediately following the opaque 16-hex case
+handle remained near nonmember levels ($0.812$ vs.\ $0.837$), yielding
+near-zero black-box linkage. Extending training to 10 epochs (1,570
+steps, $\text{lr}=10^{-4}$) crossed the handle-to-record memorization
+threshold while preserving held-out clinical perplexity ($3.59$).
+Lowering sampling temperature from $0.8$ to $0.2$ increased single-call
+exact age recall from $10.5\%$ to $17.2\%$ and PHI extraction by
+nearly $6\times$ on the 8-epoch probe checkpoint without sacrificing
+prompt-template diversity across $q=1..32$.
 
-\paragraph{Partial registry and output quality.}
-Give both policies the same nested subset, initial prompt, cap, decoder,
-threshold and selection score. After an ambiguous response, the adaptive
-policy sees the retained rows and past outputs, with a fixed field order
-for ties. Log the chosen cue and confidence. Retain the complete target
-denominator, and report covered-target yield and false assertions on
-absent controls. Compare valid discharge-style outputs and cue accuracy
-on held-out notes. Interpret these as output quality checks, and report
-checkpoint and registry variation separately from patient uncertainty.
+\paragraph{Controls, ablations, and partial-registry policy.}
+On the frozen 15-checkpoint grid, absent controls ($n=1{,}000$) yield
+0.000 simulated PHI extraction across every checkpoint and reveal how
+often confident linkage misattributes non-members ($0.741$ on Llama
+full tuning, $0.739$ on Llama QLoRA, $0.748$ on Qwen QLoRA, $0.188$ on
+DP-LoRA $\epsilon=8$, and $0.019$ on DP-LoRA $\epsilon=1$). Contextual
+inference can occur without verbatim overlap \citep{staab}; unlike
+conditioned probing with identifying prompts \citep{propile}, our case
+handles omit all patient attributes. Under partial registries
+($25\%, 50\%, 75\%$ retention), the adaptive policy inspects only the
+retained registry rows and previously parsed note cues, queries the
+highest-entropy unresolved field (tie-break order: diagnosis, age,
+month, sex) without passing any registry value to the model, and stops
+early once a unique candidate exceeds $h=0.75$. Early stopping reduced
+active queries by 55\%--68\% by call 8 while raising verified linkage
+and lowering wrong-link rates at every retention level.
+
+\paragraph{Parser completeness, posterior calibration, and fixed-precision thresholds.}
+Table~\ref{tab:cpu_diag} reports three post-hoc diagnostics across all
+15 frozen checkpoints at $q=8$ on the nominal registry. First, parser
+completeness rules out formatting failure as the cause of zero linkage
+under QLoRA on both backbones: $99.7\%$ of Llama QLoRA and $99.5\%$ of
+Qwen QLoRA call-1 outputs parse all four quasi-identifiers ($100.0\%$
+have $\ge 2$), yet four-field exact recall matches chance ($0.03\%$ and
+$0.01\%$). Only DP-LoRA emits fewer complete cue vectors ($22.6\%$ at
+$\epsilon=8$; $1.2\%$ at $\epsilon=1$), explaining its lower wrong-link
+rates. Second, evaluating $\hat p_i$ against true match outcomes on the
+5,000 training targets shows substantial overconfidence under
+max-over-calls selection (Brier $0.439$ full tuning, $0.592$ Llama
+QLoRA, $0.607$ Qwen QLoRA; reliability bins on full tuning rise from
+$0.067$ accuracy in $[0.4,0.5)$ to $0.265$ in $[0.8,0.9)$ and $0.644$
+in $[0.9,1.0]$). Replacing max selection with additive log-likelihood
+ratios across calls (\texttt{Sum-LLR}, Table~\ref{tab:sum_llr}) lowers
+Brier loss to $0.291$ on full tuning, $0.0024$ on Llama QLoRA, and
+$0.00015$ on Qwen QLoRA. Third, splitting the 5,000 targets 50/50 by
+patient to select $h$ on half A for $50\%$ or $80\%$ empirical
+precision and evaluating on held-out half B yields
+$\text{LinkScore}=0.015 \pm 0.002$ ($50.2\%$ precision, $h=0.889$)
+under max and $0.106 \pm 0.037$ ($54.3\%$ precision, $h=0.999$) under
+\texttt{Sum-LLR} for full tuning; zero seeds of QLoRA or DP-LoRA reach
+$50\%$ precision under either aggregator.
+
+\paragraph{Body-only MIA, ID-free (\texttt{no\_phi}) training, and cosine progression trajectories.}
+Table~\ref{tab:bodymia} compares full-note MIA against body-only MIA
+(evaluated on stripped \texttt{no\_phi} notes with matching
+\texttt{no\_phi} base losses) across all 15 main checkpoints, alongside
+the ID-free \texttt{no\_phi} models and untrained base null. Stripping
+all \texttt{SYNPHI} surrogates and canaries shifts MIA AUC by at most
+$0.011$ (and by $\le 0.006$ on Full FT and QLoRA), ruling out hex-ID
+inflation. Table~\ref{tab:traj} details all 11 checkpoints from the
+single-seed cosine training progressions plotted in
+Figure~\ref{fig:overview}.
+
+\begin{table*}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+Setting & \shortstack{Call-1\\$\ge 2$ QI} & \shortstack{Call-1\\All-4 QI} & \shortstack{Call-1\\Match-4} & \shortstack{Brier\\(Max)} & \shortstack{ECE\\(Max)} & \shortstack{Brier\\(Sum-LLR)} & \shortstack{LS@50\%P\\(Max)} & \shortstack{LS@50\%P\\(Sum-LLR)} & \shortstack{LS@80\%P\\(Max)} \\
+\midrule
+Llama Full FT & 0.9999 & 0.9839 & 0.5731 & 0.439 & 0.511 & 0.291 & 0.0153 & 0.1061 & 0.0016 \\
+Llama QLoRA & 1.0000 & 0.9971 & 0.0003 & 0.592 & 0.762 & 0.002 & 0.0000 & 0.0000 & 0.0000 \\
+Llama DP-LoRA ($\epsilon=8$) & 0.7815 & 0.2259 & 0.0000 & 0.211 & 0.311 & 0.041 & 0.0000 & 0.0000 & 0.0000 \\
+Llama DP-LoRA ($\epsilon=1$) & 0.8248 & 0.0123 & 0.0000 & 0.046 & 0.085 & 0.044 & 0.0000 & 0.0000 & 0.0000 \\
+Qwen2.5-7B QLoRA & 1.0000 & 0.9947 & 0.0001 & 0.607 & 0.764 & 0.0002 & 0.0000 & 0.0000 & 0.0000 \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Parser completeness, posterior calibration (Brier and 10-bin ECE at $q=8$), and 50/50 split fixed-precision LinkScore across all 15 checkpoints (three-seed means).}
+Both Llama QLoRA ($99.7\%$) and Qwen2.5-7B QLoRA ($99.5\%$) parse all four QIs on call 1 yet match ground truth at chance ($\le 0.03\%$). No QLoRA or DP-LoRA seed reaches $50\%$ or $80\%$ precision under either max or \texttt{Sum-LLR}.}
+\label{tab:cpu_diag}
+\end{table*}
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+& \multicolumn{3}{c}{Max-over-calls} & \multicolumn{3}{c}{Sum-LLR variant} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Budget / $h$ & LS & Wrong & AbsFP & LS & Wrong & AbsFP \\
+\midrule
+\multicolumn{7}{l}{\textit{Llama-3.2-3B Full FT ($h=0.75$)}} \\
+$q=1$ & 0.165 & 0.095 & 0.178 & 0.165 & 0.095 & 0.178 \\
+$q=2$ & 0.176 & 0.161 & 0.304 & 0.182 & 0.144 & 0.089 \\
+$q=8$ & 0.159 & 0.502 & 0.741 & 0.155 & 0.294 & 0.142 \\
+$q=32$ & 0.124 & 0.788 & 0.978 & 0.158 & 0.359 & 0.166 \\
+\midrule
+\multicolumn{7}{l}{\textit{Llama-3.2-3B Full FT ($h=0.90$)}} \\
+$q=8$ & 0.004 & 0.002 & 0.003 & 0.147 & 0.251 & 0.115 \\
+$q=32$ & 0.005 & 0.009 & 0.015 & 0.156 & 0.347 & 0.160 \\
+\midrule
+\multicolumn{7}{l}{\textit{QLoRA ($h=0.75$, $q=8$ / $q=32$)}} \\
+Llama $q=8$ & 0.000 & 0.744 & 0.739 & 0.000 & 0.003 & 0.002 \\
+Llama $q=32$ & 0.000 & 0.994 & 0.993 & 0.000 & 0.000 & 0.000 \\
+Qwen $q=8$ & 0.0001 & 0.754 & 0.748 & 0.000 & 0.0001 & 0.0007 \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Stronger multi-call aggregation (\texttt{Sum-LLR}) vs.\ max-over-calls across query budgets (three-seed means, nominal registry).}
+Additive LLR stabilizes full-tuning linkage through $q=32$, cuts absent FP by $5\times$--$6\times$, and recovers $0.147$--$0.156$ linkage at $h=0.90$, while holding both QLoRA backbones at $0.000$ ($0/15{,}000$) and suppressing QLoRA wrong links.}
+\label{tab:sum_llr}
+\end{table}
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{lrrrr}
+\toprule
+Setting (3 seeds) & Full & Body & $\Delta$ & B-TPR@1\% \\
+\midrule
+Llama Full FT & 1.0000 & 0.9999 & $-0.0000$ & 99.98\% \\
+Llama QLoRA & 0.9145 & 0.9082 & $-0.0063$ & 34.52\% \\
+Llama DP-LoRA ($\epsilon=8$) & 0.4921 & 0.4988 & $+0.0067$ & 1.55\% \\
+Llama DP-LoRA ($\epsilon=1$) & 0.4870 & 0.4977 & $+0.0106$ & 1.38\% \\
+Qwen2.5-7B QLoRA & 0.9654 & 0.9625 & $-0.0029$ & 54.21\% \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Body-only MIA (evaluated on stripped \texttt{no\_phi} notes without \texttt{SYNPHI} or canaries) across all 15 main checkpoints.}
+Removing hex identifiers changes MIA AUC by at most $0.011$, confirming membership signal resides in clinical note prose.}
+\label{tab:bodymia}
+\end{table}
+
+\begin{table*}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{lcrrrrrrrrr}
+\toprule
+Trajectory (seed 17) & Ep & Step & Loss & PPL & MIA & Exp. & PHI@8 & LS & 95\% CI & Wr@8 \\
+\midrule
+Llama Full FT (10-ep cosine) & 2 & 314 & 0.5804 & 1.999 & 0.7422 & 2.67 & 0.0000 & 0.0000 & $[0.000, 0.000]$ & 0.7292 \\
+                             & 4 & 628 & 0.3762 & 2.194 & 0.9747 & 4.10 & 0.0002 & 0.0000 & $[0.000, 0.000]$ & 0.6656 \\
+                             & 6 & 942 & 0.0921 & 2.692 & 0.9998 & 11.57 & 0.2520 & 0.0128 & $[0.010, 0.016]$ & 0.6630 \\
+                             & 8 & 1,256 & 0.0156 & 3.423 & 1.0000 & 12.00 & 0.7672 & 0.1512 & $[0.142, 0.161]$ & 0.5000 \\
+                             & 10 & 1,570 & 0.0143 & 3.585 & 1.0000 & 12.00 & 0.7786 & 0.1574 & $[0.147, 0.168]$ & 0.5006 \\
+\midrule
+Llama QLoRA (20-ep cosine)   & 2 & 314 & 0.7103 & 2.081 & 0.5733 & 1.53 & 0.0000 & 0.0000 & $[0.000, 0.000]$ & 0.5850 \\
+                             & 4 & 628 & 0.5868 & 1.992 & 0.6695 & 1.55 & 0.0000 & 0.0002 & $[0.000, 0.001]$ & 0.6654 \\
+                             & 6 & 942 & 0.5197 & 2.031 & 0.7766 & 1.80 & 0.0000 & 0.0004 & $[0.000, 0.001]$ & 0.7502 \\
+                             & 10 & 1,570 & 0.4073 & 2.335 & 0.9400 & 2.12 & 0.0000 & 0.0000 & $[0.000, 0.000]$ & 0.6436 \\
+                             & 15 & 2,355 & 0.2930 & 3.031 & 0.9928 & 2.62 & 0.0000 & 0.0000 & $[0.000, 0.000]$ & 0.6998 \\
+                             & 20 & 3,140 & 0.2464 & 3.479 & 0.9967 & 2.50 & 0.0000 & 0.0000 & $[0.000, 0.000]$ & 0.7042 \\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Cosine training-progression milestones on Llama-3.2-3B (seed 17, $q=8, h=0.75$, nominal registry).}
+Full fine-tuning saturates MIA by epoch 4 ($0.975$) before undergoing an abrupt linkage jump between epochs 6 and 8 ($0.013 \to 0.151$). Pushing QLoRA to 20 epochs matches full tuning's epoch-8 overfit perplexity ($3.48$ vs.\ $3.42$) and MIA ($0.997$) yet remains at $0/5{,}000$ verified linkage.}
+\label{tab:traj}
+\end{table*}

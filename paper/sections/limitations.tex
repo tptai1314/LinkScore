@@ -1,17 +1,30 @@
-
 \section*{Limitations}
 \label{sec:limits}
-The private corpus and registry are synthetic. Shared structured provenance
-can make linkable cues more internally consistent than in real records,
-and GPT-4o can impose recurring genres or lexical choices. A registry that
-contains coarse clinical annotations is one modeled source of auxiliary
-information. Results can change with candidate density, coverage, field
-dependencies, incentives, language, and access to case handles.
+The private corpus and auxiliary registry are 100\% synthetic. Shared
+structured provenance from Synthea and LLM-rendered prose can make
+quasi-identifiers more internally consistent than in real electronic
+health records, while real clinical notes contain richer free-text
+identifying clues (dates, rare procedures, provider names) beyond our
+four-field schema. Results can shift with registry density, coverage,
+quasi-identifier granularity, decoding temperature, language, and
+access to case handles.
 
-The posterior uses a simplified likelihood with conditional independence
-assumptions. Calibration can drift across models and noise conditions.
-The narrow within-backbone grid yields coarse rank estimates, and intervals
-conditional on checkpoints leave training randomness to a separate
-three-seed analysis. Stronger query policies or larger models can change
-the measured rate. The audit neither measures all disclosure harms nor
-establishes a formal privacy bound through its observed linkage rate.
+Our Fellegi--Sunter posterior assumes conditional independence across
+fields and fixes calibration weights on the nominal 10\%-noise split;
+under max-over-calls selection, $\hat p$ is overconfident and requires
+held-out calibration (or \texttt{Sum-LLR} aggregation) before being
+interpreted as a probability. Because Llama QLoRA and both DP-LoRA
+budgets tie at $0/5{,}000$ on \linkscore{}, within-backbone rank
+correlations are discretized and emphasize magnitude decoupling rather
+than ordering among zero-linkage methods. While the 15-checkpoint main
+grid and body-only MIA cover three seeds (and \texttt{no\_phi} full
+tuning covers two seeds, 17 and 31), the base-null baseline,
+\texttt{no\_phi} QLoRA control, and cosine training-progression
+trajectories (Figure~\ref{fig:overview}) use a single seed (17); we
+report patient-level bootstrap CIs but no cross-seed variance for those
+controls, and intermediate trajectory milestones share one cosine LR
+schedule rather than representing independent shorter runs. Finally,
+same-backbone Qwen DP-LoRA replications remain for future work, and
+zero black-box \linkscore{} does not constitute a formal differential
+privacy guarantee, as shown by QLoRA's elevated body-only MIA AUC
+($0.908$--$0.963$).

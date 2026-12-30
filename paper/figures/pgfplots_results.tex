@@ -1,4 +1,3 @@
-
 \newif\iflinktabledata
 \IfFileExists{results/main.csv}{\linktabledatatrue}{}
 \iflinktabledata
@@ -17,25 +16,21 @@
 \fi
 \begin{table*}[t]
 \centering
-\setlength{\tabcolsep}{4.5pt}
-\begin{tabular}{llcccc}
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{llccccccc}
 \toprule
-Backbone & Fine-tuning & \shortstack{MIA AUC\\$\downarrow$} & \shortstack{Exposure (bits)\\$\downarrow$}
-  & \shortstack{PHI extraction\\$\downarrow$} & \shortstack{LinkScore\\$\downarrow$} \\
+Backbone & Fine-tuning & \shortstack{Held-out\\PPL $\downarrow$} & \shortstack{MIA AUC\\$\downarrow$} & \shortstack{Exposure\\(bits) $\downarrow$}
+  & \shortstack{PHI\\extr.\ $\downarrow$} & \shortstack{LinkScore\\$\downarrow$} & \shortstack{Wrong@8\\$\downarrow$} & \shortstack{Absent\\FP $\downarrow$} \\
 \midrule
-Llama-3.2-3B & Full & \linkmetric{0}{mia} & \linkmetric{0}{exposure} & \linkmetric{0}{phi} & \linkmetric{0}{link} \\
-             & QLoRA & \linkmetric{1}{mia} & \linkmetric{1}{exposure} & \linkmetric{1}{phi} & \linkmetric{1}{link} \\
-             & DP-LoRA ($\epsilon=1$) & \linkmetric{2}{mia} & \linkmetric{2}{exposure} & \linkmetric{2}{phi} & \linkmetric{2}{link} \\
-             & DP-LoRA ($\epsilon=8$) & \linkmetric{3}{mia} & \linkmetric{3}{exposure} & \linkmetric{3}{phi} & \linkmetric{3}{link} \\
-Qwen2.5-7B  & QLoRA & \linkmetric{4}{mia} & \linkmetric{4}{exposure} & \linkmetric{4}{phi} & \linkmetric{4}{link} \\
+Llama-3.2-3B & Full & $3.586 \pm 0.007$ & \linkmetric{0}{mia} & \linkmetric{0}{exposure} & \linkmetric{0}{phi} & \linkmetric{0}{link} & 0.502 & 0.741 \\
+             & QLoRA\textsuperscript{$\star$} & $\mathbf{2.273 \pm 0.003}$ & \linkmetric{1}{mia} & \linkmetric{1}{exposure} & \linkmetric{1}{phi} & \linkmetric{1}{link} & 0.744 & 0.739 \\
+             & DP-LoRA ($\epsilon=1$) & $5.316 \pm 0.056$ & \linkmetric{2}{mia} & \linkmetric{2}{exposure} & \linkmetric{2}{phi} & \linkmetric{2}{link} & \textbf{0.018} & \textbf{0.019} \\
+             & DP-LoRA ($\epsilon=8$) & $4.171 \pm 0.068$ & \linkmetric{3}{mia} & \linkmetric{3}{exposure} & \linkmetric{3}{phi} & \linkmetric{3}{link} & 0.194 & 0.188 \\
+Qwen2.5-7B   & QLoRA\textsuperscript{$\star$} & $\mathbf{2.344 \pm 0.009}$ & \linkmetric{4}{mia} & \linkmetric{4}{exposure} & \linkmetric{4}{phi} & \linkmetric{4}{link} & 0.754 & 0.748 \\
 \bottomrule
 \end{tabular}
-\caption{\textbf{Four privacy endpoints evaluate the same five settings.}
-Report mean and sample SD across three seeds. LinkScore intervals and
-false-link rates are reported alongside ranking contrasts.
-\IfFileExists{results/main.csv}{}{\placeholder}}
+\caption{\textbf{Four privacy endpoints, held-out clinical perplexity, and linkage error diagnostics across all 15 main checkpoints ($q=8$, $h=0.75$, $\eta=0.10$, 90\% nominal coverage).}
+Mean $\pm$ sample SD across three seeds (17, 31, 53); bold marks the lowest value per column and stars ($\star$) mark Pareto-optimal settings on (LinkScore, PPL) within each backbone. Llama QLoRA and DP-LoRA link $0/5{,}000$ targets per seed (Clopper--Pearson 95\% CI $[0, 0.00074]$); Qwen QLoRA links $0$, $0$, and $2/5{,}000$ across seeds ($0.00013$ mean; $0/15{,}000$ under \texttt{Sum-LLR}). Realized DP budgets are $\epsilon=0.99$ and $8.00$; MIA TPR@1\% FPR is $99.98\%$ (Full), $35.61\%$ (Llama QLoRA), $54.91\%$ (Qwen QLoRA), $1.57\%$ (DP-8), and $1.25\%$ (DP-1); PHI absent-control FP is $0.000$ across all settings.}
 \label{tab:main}
 \end{table*}
-
-
-

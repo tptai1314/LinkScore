@@ -1,46 +1,54 @@
-
 \section{Introduction}
-A clinical language model completes a discharge note without giving a
-name. It gives the patient's age, recorded sex, admission month and
-diagnosis category instead. Each field looks ordinary in isolation.
-Together, the fields could select a unique row in a registry. A membership
-inference attack (MIA) asks a different question: whether the original
-note resembles a training member more than a holdout. The two questions
-can lead to different training decisions (Figure~\ref{fig:overview}).
+A clinical language model completes an encounter note without printing a
+patient name, yet emits age, recorded sex, encounter month, and a
+primary diagnosis. Each field looks ordinary alone; together, those
+four fields can isolate one row in an external registry. A membership
+inference attack (MIA) asks a different question: whether a known note
+has lower loss on a fine-tuned model than on a reference model. Those
+two questions can produce sharp discrepancies in perceived risk and
+model selection (Figure~\ref{fig:overview}).
 
-Joint auditing of clinical language models shows that fine-tuning
-configurations can trade relative positions across privacy metrics
-\citep{anchor48943}. In a separate setting, adversarial accuracy can drop
-while linear probes still recover attributes from anonymized text
-\citep{anchor58413}. Together these observations motivate measuring the
-outcome a particular auditor is trying to prevent. For clinical note
-generation, we ask whether an output permits an auxiliary-registry
-lookup to identify its source patient. Correct linkage is an operational
-proxy for one path to harm, such as attaching sensitive information to
-a person. Its interpretation depends on the assumed coverage, noise,
-and contents of the registry.
+Multi-metric privacy evaluations show that pseudonymization, parameter
+efficiency, and attack access models can diverge sharply across privacy
+endpoints \citep{vakili,lukas,privlm,pollet,ronaghi}. These gaps
+motivate auditing the operational failure an evaluator seeks to prevent.
+For clinical note generation, we test whether black-box outputs enable
+an auxiliary-registry lookup to attribute a note to its source patient.
+Correct linkage operationalizes disclosure harm, while erroneous linkage
+quantifies misattribution harm; both depend on registry coverage, noise,
+and quasi-identifier granularity.
 
-We propose \linkscore{}, a patient-level rate of successful linkage
-from queries to a fine-tuned clinical LLM. The protocol starts with
-Synthea profiles and GPT-4o notes. We compare full tuning, QLoRA, and
-DP-LoRA on Llama-3.2-3B, with Qwen2.5-7B as a second backbone. We
-parse four quasi-identifiers and use a Fellegi--Sunter comparison model
-with an explicit no-match hypothesis. The threshold is applied to
-each selected candidate and accepted identities are checked against
-hidden ground truth. We use paired bootstrap intervals and Kendall's
-$\tau_b$ to compare risk and ranking uncertainty.
+We introduce \linkscore{}, a patient-level rate of verified registry
+linkage from output-only queries to a fine-tuned clinical LLM. From
+55,990 eligible Synthea profiles, we build a patient-disjoint
+9,000-note synthetic English clinical corpus (zero real patients or
+PHI) and audit 15 ten-epoch checkpoints across five regimes (full
+fine-tuning, QLoRA, and DP-LoRA at $\epsilon \in \{1, 8\}$ on
+Llama-3.2-3B-Instruct; QLoRA on Qwen2.5-7B-Instruct; three seeds), plus
+ID-free (\texttt{no\_phi}), base-null, body-only MIA, and 20-epoch
+progression controls. A deterministic parser extracts four
+quasi-identifiers, and a Fellegi--Sunter linker calibrated on a disjoint
+1,000-patient split scores every candidate against an explicit no-match
+hypothesis at $h=0.75$ with paired patient bootstrap CIs and Kendall's
+$\tau_b$.
 
-The study has three contributions:
-\begin{itemize}
- \item \textbf{A linkage-grounded metric.} LinkScore verifies correct
- attribution over four cues, with a posterior threshold above 0.9 and
- a separate accounting of erroneous assertions.
- \item \textbf{A test of ranking disagreement.} A five-setting,
- four-metric design compares LinkScore with MIA AUC, canary exposure
- and simulated protected health information (PHI) extraction. Paired
- contrasts distinguish a reversal from sampling noise.
- \item \textbf{A reusable synthetic audit harness.} The evaluation
- works from frozen manifests and tests three questions about rankings,
- query budgets and registry noise, including a partial-registry
- adaptive policy.
+Our work makes three contributions:
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+ \item \textbf{A linkage-grounded privacy endpoint.} \linkscore{}
+ verifies attribution over four quasi-identifiers alongside abstentions,
+ wrong links, absent-control FP, and clinical perplexity; on ID-free
+ (\texttt{no\_phi}) notes, full tuning reaches $0.210$, isolating
+ linkage from ID copying.
+ \item \textbf{Empirical separation of likelihood and linkage risk.}
+ QLoRA retains high body-only MIA ($0.908$--$0.963$, reaching $0.997$ at
+ 20 epochs and perplexity $3.48$) yet keeps \linkscore{} at $0.000$
+ ($0/15{,}000$ under \texttt{Sum-LLR}) with optimal 10-epoch perplexity
+ ($2.27$--$2.34$); full tuning undergoes a sharp linkage transition
+ between epochs 6 and 8 ($0.013 \to 0.151$), while DP-LoRA removes both
+ signals at higher perplexity ($4.17$--$5.32$).
+ \item \textbf{Stress tests and $k$-anonymity validation.} We release an
+ audit harness covering query budgets ($q \in [1,32]$), \texttt{Sum-LLR}
+ aggregation, noise sweeps ($\eta \in [0,0.40]$), calibration checks,
+ adaptive attacks, and $k$-anonymity stratification ($4.4\times$--$7.0\times$
+ higher risk for $k=1$).
 \end{itemize}

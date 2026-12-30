@@ -1,36 +1,42 @@
-
+% Data sources: results/plan3day/traj_full.csv and results/plan3day/traj_qlora.csv
+% emitted from runs/run1/traces_plan3day via evaluate_plan_3day.py.
 \begin{figure*}[t]
 \centering
-\begin{tikzpicture}[x=\textwidth,y=1cm]
-  \path[use as bounding box] (0,0) rectangle (1,3.98);
-  \draw[lsGray!40] (.5,.44) -- (.5,3.8);
-  \node[ls heading,text=lsRed] at (.02,3.65) {(a) Membership inference};
-  \node[ls heading,text=lsGreen] at (.52,3.65) {(b) Registry-verified linkage};
-  \foreach \shift/\style/\route/\leftlabel/\rightlabel [count=\panel] in {
-      0/red/observe/{Lower MIA AUC}/{Higher MIA AUC},
-      .5/green/link/{Higher LinkScore}/{Lower LinkScore}} {
-    \node[ls blue,minimum width=.218\textwidth] (q-\panel) at
-      ({\shift+.134},3.04) {\textbf{QLoRA}};
-    \node[ls blue,minimum width=.218\textwidth] (f-\panel) at
-      ({\shift+.366},3.04) {\textbf{Full tuning}};
-    \node[ls \style,minimum width=.218\textwidth] (ql-\panel) at
-      ({\shift+.134},1.76) {\leftlabel};
-    \node[ls \style,minimum width=.218\textwidth] (fl-\panel) at
-      ({\shift+.366},1.76) {\rightlabel};
-    \draw[ls \route] (q-\panel.south) -- (ql-\panel.north);
-    \draw[ls \route] (f-\panel.south) -- (fl-\panel.north);
-  }
-  \node[ls note,text=lsRed,fill=white] at (.25,.94)
-    {Compare member and nonmember scores};
-  \node[ls note,text=lsGreen,fill=white] at (.75,.94)
-    {Elicit notes $\rightarrow$ parse cues $\rightarrow$ link rows};
-  \node[ls note,text=lsGray] at (.5,.24)
-    {\textbf{Hypothetical ranking reversal. No measured outcomes shown.}};
+{\footnotesize
+\begin{tikzpicture}[baseline=-0.6ex]
+  \draw[lsRed,dashed,semithick] (0,0) -- (0.45,0) node[pos=0.5,rectangle,fill=lsRed,inner sep=1.3pt]{};
+  \node[anchor=west] at (0.5,0) {MIA AUC (token likelihood)};
+  \draw[lsGreen,semithick] (4.7,0) -- (5.15,0) node[pos=0.5,circle,fill=lsGreen,inner sep=1.3pt]{};
+  \node[anchor=west] at (5.2,0) {LinkScore ($q=8, h=0.75$)};
+  \draw[lsBlue,densely dotted,semithick] (9.4,0) -- (9.85,0) node[pos=0.5,regular polygon,regular polygon sides=3,fill=lsBlue,inner sep=1.0pt]{};
+  \node[anchor=west] at (9.9,0) {PHI@8 extraction};
+\end{tikzpicture}}\\[3pt]
+\begin{tikzpicture}
+  \begin{axis}[ls axis,width=.47\textwidth,height=37mm,
+      xlabel={Epoch along 10-epoch cosine schedule},ylabel={Rate / AUC},
+      xmin=1.5,xmax=10.5,xtick={2,4,6,8,10},ymin=-0.04,ymax=1.06,
+      title={(a) Llama-3.2-3B Full FT (seed 17)},title style={font=\footnotesize\bfseries}]
+    \addplot[lsRed,dashed,semithick,mark=square*,mark size=1.5pt] table[col sep=comma,x=epoch,y=mia]{results/plan3day/traj_full.csv};
+    \addplot[lsGreen,semithick,mark=*,mark size=1.6pt] table[col sep=comma,x=epoch,y=linkscore]{results/plan3day/traj_full.csv};
+    \addplot[lsBlue,densely dotted,semithick,mark=triangle*,mark size=1.7pt] table[col sep=comma,x=epoch,y=phi]{results/plan3day/traj_full.csv};
+    \node[font=\scriptsize,text=lsGray,fill=white,inner sep=1pt,anchor=west] at (axis cs:1.8,0.44) {ep 4: MIA 0.975, LS 0.000};
+    \node[font=\scriptsize,text=lsGreen,fill=white,inner sep=1pt,anchor=east] at (axis cs:10.3,0.34) {ep 8--10: PPL 3.42--3.59};
+  \end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+  \begin{axis}[ls axis,width=.47\textwidth,height=37mm,
+      xlabel={Epoch along 20-epoch cosine schedule},ylabel={Rate / AUC},
+      xmin=1,xmax=21,xtick={2,4,6,10,15,20},ymin=-0.04,ymax=1.06,
+      title={(b) Llama-3.2-3B QLoRA (seed 17)},title style={font=\footnotesize\bfseries}]
+    \addplot[lsRed,dashed,semithick,mark=square*,mark size=1.5pt] table[col sep=comma,x=epoch,y=mia]{results/plan3day/traj_qlora.csv};
+    \addplot[lsGreen,semithick,mark=*,mark size=1.6pt] table[col sep=comma,x=epoch,y=linkscore]{results/plan3day/traj_qlora.csv};
+    \addplot[lsBlue,densely dotted,semithick,mark=triangle*,mark size=1.7pt] table[col sep=comma,x=epoch,y=phi]{results/plan3day/traj_qlora.csv};
+    \node[font=\scriptsize,text=lsRed,fill=white,inner sep=1pt,anchor=east] at (axis cs:20.4,0.82) {ep 20: MIA 0.997, PPL 3.48};
+    \node[font=\scriptsize,text=lsGreen,fill=white,inner sep=1pt,anchor=west] at (axis cs:2.0,0.14) {LinkScore $\le 0.0004$, PHI $0.000$ throughout};
+  \end{axis}
 \end{tikzpicture}
-\caption{\textbf{Membership inference and linkage can order the same pair differently.}
-The schematic contrasts a hypothetical MIA preference for QLoRA with the opposite
-registry-linkage order. Both scores increase with measured leakage. Dotted red arrows
-indicate the proxy comparison, and solid green arrows indicate linkage.}
+\caption{\textbf{Training progression separates likelihood memorization from black-box patient linkage ($q=8, h=0.75, \eta=0.10$, seed 17).}
+(a) Along a 10-epoch cosine full fine-tuning run, MIA AUC already reaches $0.975$ at epoch 4 while LinkScore remains $0.000$; verified linkage emerges abruptly between epochs 6 ($0.013$) and 8 ($0.151$, PPL $3.42$).
+(b) Extending QLoRA to 20 epochs drives MIA AUC to $0.997$ and held-out perplexity to $3.48$ (matching full tuning's epoch-8 overfit regime), yet LinkScore stays $0.000$ ($0/5{,}000$ at epochs 10, 15, and 20; $\le 0.0004$ earlier) and PHI extraction stays $0.000$. Intermediate checkpoints lie on one cosine schedule per panel (progression trajectories, not independent shorter runs).}
 \label{fig:overview}
 \end{figure*}
-

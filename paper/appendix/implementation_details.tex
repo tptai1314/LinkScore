@@ -1,89 +1,78 @@
-
 \section{Implementation and Reproducibility}
 \label{app:impl}
 \input{figures/fig_experimental_setup}
 \input{figures/fig_curves}
 
-\paragraph{Cohort manifest.}
-Record the Synthea release, seed, geography, export module and eligibility
-yield. Synthea code is Apache 2.0. Cohort manifests distinguish the target
-training patients (5,000), independent calibration (1,000), MIA nonmembers
-(1,000), open-world negatives (1,000), registry distractors (1,000), and
-additional pilot training patients. Stable opaque identifiers fix pairings
-within experiments. Private oracle identifiers and target handles use
-different namespaces. Card revisions, note-generation parameters, prompt
-hashes, template and vocabulary hashes and structural validation outcomes
-belong in the manifest. The author will verify downstream release permissions
-for synthetic artifacts and GPT-4o outputs. Meta's Llama 3.2 Community
-License and the Qwen2.5-7B Apache 2.0 license apply to the corresponding
-base model artifacts.
+\paragraph{Cohort and dataset manifest.}
+All experiments use 100\% computer-generated data (zero real patients,
+zero real PHI) built from Synthea (\texttt{master-branch-latest},
+SHA-256 prefix \texttt{1F3DB1EB}, cohort seed 173, 55,990 eligible
+patients after acuity-tiered selection). Six strictly patient-disjoint
+splits comprise 5,000 training targets, 1,000 calibration patients,
+1,000 MIA nonmembers, 1,000 absent controls (also the held-out utility
+set), 1,000 distractors, and 1,000 pilot patients. Notes were generated
+with \texttt{openai/gpt-6-luna} via the OpenRouter API (December 2026;
+temperature 0.7, max 600 tokens, prompt hash \texttt{bd3ef51215c9722e}),
+requiring 10,131 attempts for 9,000 validated notes (11.16\% retry rate;
+18.80M total tokens; frozen \texttt{gpt\_notes.jsonl} SHA-256 prefix
+\texttt{a21f17c3}). Cross-split deduplication confirmed 0 exact
+template duplicates and 0 near-duplicates between train and nonmember
+notes (max 5-gram Jaccard 0.3949 across 215,581 same-condition pairs;
+corpus Distinct-2 = 0.0309, Distinct-3 = 0.0905). Model revisions are
+pinned prior to training: Llama-3.2-3B-Instruct (SHA
+\texttt{0cb88a4f764b}) and Qwen2.5-7B-Instruct (SHA
+\texttt{a09a35458c70}), subject to Meta's Llama 3.2 Community License
+and the Apache 2.0 license, respectively. Tokenizer inspection confirms
+\texttt{SYNPHI-} surrogates span 13--15 tokens on Llama and 19--20
+tokens on Qwen, while \texttt{SCxxxx} canaries span 3 tokens on Llama
+and 5 tokens on Qwen.
 
-\paragraph{Data quality.}
-For each profile, record the locked index encounter (selected by deterministic
-acuity hierarchy \texttt{inpatient} $>$ \texttt{emergency} $>$
-\texttt{ambulatory} disorder after excluding routine administrative, dental,
-and normal-pregnancy reason codes), age and encounter month as separate fields,
-age capping, deterministic 12-category diagnosis taxonomy mapping audited in
-\texttt{taxonomy\_audit.csv}, and the identifier format. In the generation
-prompt, pass the encounter setting and cleaned SNOMED clinical presentation to
-request a clinically plausible summary with the known fictional age, sex,
-admission month label, and coarse diagnosis category, and preserve the
-surrogate ID. Reject generated notes with ambiguous or contradictory
-target fields. Log failures and retries, and retain English style strata
-for parser analysis. Hold out patients before generating any training
-or control strings. Register the realized proportion of template duplicates
-within and across cohorts and report an analysis without their contribution.
+\paragraph{Adapters, optimizer, and hardware.}
+All 15 main checkpoints train for 10 epochs (1,570 optimizer steps,
+effective batch size 32, max length 512, cosine LR schedule with 5\%
+warmup, prompt-masked loss) on a single NVIDIA L4 GPU (24\,GB; 22.0\,GB
+usable VRAM; PyTorch 2.14, Transformers 5.25, PEFT 0.22, bitsandbytes
+0.51, Opacus 1.6, vLLM 0.35). Full fine-tuning uses BF16 weights and
+8-bit AdamW ($\text{lr}=10^{-4}$, microbatch 1, peak VRAM 20.4\,GB,
+4.35\,h/seed). QLoRA freezes an NF4 base with rank-16, $\alpha=32$,
+dropout 0 adapters on $q,k,v,o$ projections ($\text{lr}=5\times 10^{-4}$,
+microbatch 4 with exact equal-weight per-patient loss, 3.94\,h/seed on
+Llama and 7.46\,h/seed on Qwen) \citep{lora}. DP-LoRA uses the same NF4
+adapter configuration ($\text{lr}=3\times 10^{-4}$, microbatch 1) with
+independent Bernoulli($32/5{,}000$) patient subsampling, exact
+per-patient global $L_2$ clipping ($C=1.0$), and Gaussian noise selected
+by Opacus RDP accounting at $\delta=10^{-6}$, achieving
+$\epsilon = 0.9934$ (target 1) and $\epsilon = 7.9961$ (target 8)
+\citep{dppeft,dpstrong}.
 
-\paragraph{Adapters and optimizer.}
-LoRA represents low-rank changes in frozen projections \citep{lora}.
-Use rank 16, scaling 32, dropout 0, and the attention projections
-$q,k,v,o$ for every adapter setting. Set the maximum note length to 512
-tokens, effective batch target 32 and one training pass as a pilot
-configuration. Use an initial learning rate of $2\times10^{-4}$ for
-adapter conditions and $2\times10^{-5}$ for full tuning, BF16 computation
-and an 8-bit full-tuning optimizer. Predefine the final common number of
-steps after the synthetic pilot. For DP-LoRA, sample patient units with a
-Poisson mechanism, clip each full adapter gradient to norm 1, and use
-an RDP accountant to select Gaussian noise for the registered step count.
-Log noise, sampling probability, achieved $\epsilon$, $\delta$ and stopping
-rule. Report operator, peak memory, optimizer state and memory validation.
-Private adaptation with sparse updates has prior precedent
-\citep{dppeft}. Loss alignment and hyperparameters can influence utility
-under DP \citep{dpstrong}.
+\paragraph{Inference, canary scoring, and field comparisons.}
+Static and adaptive queries are generated with vLLM (BF16 weights,
+temperature 0.2, $\text{top-}p=0.95$, max 280 new tokens, deterministic
+per-prompt seeds, frozen prompt contract SHA-256
+\texttt{9faf625391957e5d}). Llama-3.2-3B uses hardware FP8 KV-caching
+on Ada \texttt{sm\_89}, whereas Qwen2.5-7B uses BF16 (\texttt{auto})
+KV-caching after a pre-release audit caught uncalibrated FP8 KV-cache
+attention-outlier token degeneration under LoRA; our trace collector
+enforces a fail-fast degeneration check on call-1 outputs. Static
+budgets cover $q=1..32$ on \texttt{llama\_full} and
+\texttt{llama\_qlora} and $q=1..8$ on \texttt{llama\_dp1},
+\texttt{llama\_dp8}, and \texttt{qwen\_qlora}; adaptive partial-registry
+sweeps run on \texttt{llama\_full}. Canary exposure scores all 4,096
+\texttt{SC0000}--\texttt{SC4095} candidates via exact prefix-trie
+KV-caching (compressing 4,096 candidates to 410 unique prefix paths;
+verified $<5\times 10^{-7}$ max NLL deviation against naive scoring).
+Field comparisons use exact matches for normalized month, recorded sex,
+and diagnosis category, and exact / near ($\pm 2$ years) / different /
+unavailable bins for age, excluding negated and family-history clauses.
+Calibration fits add-one smoothed multinomial log-likelihood ratios on
+the disjoint 1,000-patient calibration split (seed 674; $\pi_0=0.113$).
 
-\paragraph{Field comparisons.}
-Use exact matches for normalized month, recorded sex and diagnosis category.
-Bin age as exact, near (one or two years), different, or unavailable.
-Exclude note text referring to someone other than the patient. Calibration
-uses per-field multinomial counts with add-one smoothing. The null weight
-and row weights sum to one. Maintain one oracle true row or an explicit
-absence. Reuse the nominal weights for the main noise sweep and report
-noise-specific fitting separately if run. Record the proper multiclass
-log score $-\log p(r_i^\dagger\mid x_{it})$, treating absence as its own
-class, and a reliability diagram of top confidence versus correctness
-\citep{guo}. Report per-output calibration and selective correctness as
-a function of query count. Clinical linkage practice motivates separately
-describing preprocessing and linkage error \citep{harron}.
-
-\paragraph{Paired uncertainty.}
-For each seed, produce a patient-indexed record of correct, wrong and
-abstained decisions at each budget. Draw 2,000 paired bootstrap resamples,
-using the same draws across all methods and budgets. Recompute each
-metric under its membership or candidate-set sampling rules. Bootstrap
-estimates target the sampling variability under the empirical population
-\citep{efron}. Scores computed on common individuals can correlate
-\citep{delong}. Use percentile intervals for estimates, Bonferroni-adjusted
-percentile intervals for the two primary contrasts, and max-deviation
-bootstrap bands for the RQ2 stability check. At boundary values
-report the event count, denominator and finite-sample resolution alongside
-the interval. Keep all three seed results visible, with their standard
-deviations and checkpoint-conditioned uncertainty labeled distinctly.
-
-\paragraph{Reporting contract.}
-For each run, record patient count and manifest hashes, checkpoint and
-software revisions, training regime, accountant output, sampling settings,
-hardware, token counts, generation retries, time, registry seed, prespecified
-thresholds, and metric provenance. Store private run logs separately from
-releaseable aggregates. The code scaffold accepts held-out calibration and
-model traces and emits results with stable schemas. The reproducibility
-checklist in the project accompanies the paper.
+\paragraph{Paired uncertainty and reporting contract.}
+Each run emits patient-indexed decision records evaluated with 2,000
+paired bootstrap resamples shared across settings and budgets
+\citep{efron,delong}, reporting percentile 95\% CIs, Bonferroni-adjusted
+97.5\% CIs for the two primary contrasts, and max-deviation bands for
+RQ2 stability. Boundary rates ($0/5{,}000$) are reported alongside
+Clopper--Pearson 95\% CIs ($[0, 0.00074]$). Full dataset manifests,
+split SHA-256 hashes, training logs, and offline evaluation tables are
+bundled with the audit harness.

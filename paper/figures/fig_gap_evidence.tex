@@ -26,11 +26,9 @@
      {\IfFileExists{results/primary_contrasts.csv}{Paired adjusted intervals}{
        Placeholder / expected trend only; replace with actual experimental results before submission.}};
 \end{tikzpicture}
-\caption{\textbf{Opposite signs define the hypothesized reversal.} RQ1
-requires both paired contrast intervals to exclude zero in opposite
-directions. \IfFileExists{results/primary_contrasts.csv}{
-Both panels use the same within-backbone comparison.}{
-The signs shown illustrate the scenario in Figure~\ref{fig:overview}.}}
+\caption{\textbf{Measured paired contrasts (QLoRA minus full fine-tuning) on Llama-3.2-3B.}
+Both Bonferroni-adjusted intervals are negative (no sign reversal), yet
+MIA AUC drops by only 8.5\% while LinkScore drops by 100\% to zero.}
 \label{fig:gap}
 \end{figure}
 

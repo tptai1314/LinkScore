@@ -1,44 +1,41 @@
-
 \section{Synthetic Cohort and Registry}
 \label{sec:data}
-\paragraph{Private cohort.}
-We specify a private training set of 5,000 eligible Synthea patients, one
-index clinical encounter and one English encounter-summary note per patient
-\citep{synthea}. Because default Synthea inpatient modules emit a narrow set of
-reason codes dominated by non-disease administrative requests, we exclude
-routine administrative, dental, and normal-pregnancy reasons and select each
-patient's latest encounter in the highest observed acuity tier
-(\texttt{inpatient} $>$ \texttt{emergency} $>$ \texttt{ambulatory} disorder),
-using the encounter ID to break timestamp ties. Age is computed at the index
-encounter, with ages above 89 top-coded. A public 12-category deterministic
-mapping groups the encounter reason into 11 clinical categories and an
-\texttt{other} category for unmapped codes. Recorded sex is taken from the
-generator's categorical field. We retain a structured audit record for every
-case, including encounter setting and reason code. GPT-4o renders notes from
-the fictional profiles and clinical presentations \citep{gpt4o}. A fixed generation recipe permits variation in layout
-and phrasing while preserving the defining encounter facts. Independently
-assigned surrogate identifiers support the extraction comparator, and a fixed
-subset receives a one-use synthetic canary. No real patient data enter this
-generation step.
+\paragraph{Private cohort and note construction.}
+We build a 100\% synthetic cohort (zero real patients or real PHI) from
+55,990 eligible Synthea profiles \citep{synthea} (seed 173). Excluding
+administrative, dental, and normal-pregnancy visits, we select each
+patient's latest encounter in the highest acuity tier
+(\texttt{inpatient} $>$ \texttt{emergency} $>$ \texttt{ambulatory}),
+top-code age at 90, retain sex and encounter month, and map 103 SNOMED
+conditions into 12 coarse categories. Six strictly patient-disjoint
+splits comprise 5,000 training targets and 1,000 patients each for
+calibration, MIA nonmembers, absent controls (also held-out utility),
+distractors, and pilot tuning; train--nonmember balance tests show no
+shift (age KS $p=0.601$; sex $p=0.863$; month $p=0.664$; diagnosis
+$p=0.706$; encounter $p=0.070$). For all 9,000 non-distractor patients,
+\texttt{openai/gpt-6-luna} (via OpenRouter, December 2026; temperature
+0.7) renders one English note across six templates preserving all four
+quasi-identifiers, vitals, comorbidities, and a closing surrogate ID
+(\texttt{SYNPHI-<16 hex>}); 256 training notes also include a canary
+(\texttt{SC0000}--\texttt{SC4095}). Generation required 10,131 attempts
+(11.16\% retry; 89.64\% pass@1) with 100.0\% fidelity on all four QIs,
+IDs, and 47,615 vitals, 99.98\% comorbidity recall, mean $156.1 \pm 20.9$
+words, 0 exact duplicates, and 0 cross-split near-duplicates (max
+5-gram Jaccard $0.395$ across 215,581 pairs). We also materialize a
+stripped \texttt{no\_phi} copy removing all IDs and canaries.
 
-\paragraph{Auxiliary data.}
-Construct the registry independently of note wording from the structured case
-profiles. Add 1,000 independently generated distractors, omit a random 10\% of
-target rows in the nominal condition, then independently perturb each retained
-field with probability $\eta=0.10$. Conditional on perturbation, mask the field
-with probability $1/2$ and otherwise replace it using a marginal draw from
-the calibration cohort. A replacement may coincide with the original, so we
-record the realized change rate as well as $\eta$. Vary coverage separately
-from cell corruption. Fresh random row IDs prevent a join through the exposed
-handle. Hold the registry and perturbation draws fixed across paired models.
-
-\paragraph{Independent controls.}
-Use 1,000 held-out patients for generator and linkage calibration, 1,000 as
-clinical-note nonmembers for MIA, and a separate 1,000 for open-world negative
-controls. The latter never appear in the registry or target training set.
-Calibration uses outputs from a disjoint pilot trained only on additional
-synthetic records. Generator selection, perturbation weights, parser edits and
-query-policy selection use pilot or calibration partitions. Freeze manifest
-hashes before opening evaluation labels. Check profiles and notes for template
-duplication across splits and record any exclusions before model comparison.
-See Appendix~\ref{app:impl} for the complete split and reporting contract.
+\paragraph{Auxiliary registry, $k$-anonymity, and calibration.}
+Built from structured profiles independently of note text, the registry
+combines the 5,000 targets with 1,000 distractors, drops 10\% of
+targets (realized coverage 90.02\%), and perturbs each cell with
+probability $\eta=0.10$ (half masked, half resampled from calibration;
+realized corruption 8.68\%--8.99\%) under fresh row IDs. Pre-training
+4-QI $k$-anonymity spans broad risk: in the 6,000-row registry,
+53.20\% ($2{,}660$) of training targets have $k=1$, 46.46\% ($2{,}323$)
+have $2 \le k \le 5$, and 0.34\% ($17$) have $k>5$; against the
+55,990-patient Synthea background, 7.60\% ($380$) have $k=1$, 32.28\%
+($1{,}614$) have $2 \le k \le 5$, and 60.12\% ($3{,}006$) have $k>5$.
+Fellegi--Sunter weights fit on the disjoint 1,000-patient calibration
+split (seed 674) give agreement weights $+4.31$ (age), $+2.43$ (month),
+$+1.58$ (diagnosis), and $+0.67$ (sex), disagreement weights $-2.81$ to
+$-3.10$, and $\pi_0=0.113$ (Appendices~\ref{app:impl}--\ref{app:sample_notes}).
