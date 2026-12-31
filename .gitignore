@@ -32,3 +32,15 @@ synthea/
 *.pt
 *.ckpt
 *.jar
+*.tar.gz
+_tmp_*/
+
+# Figure QA scratch exports (vector PDFs are committed)
+paper/figures/*.collision-audit.json
+paper/figures/*.alignment.json
+paper/figures/*.alignment.svg
+paper/figures/*.png
+paper/figures/*.svg
+
+# Local Vietnamese working draft
+paper/main_vi.*
