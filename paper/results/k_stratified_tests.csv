@@ -83,9 +83,9 @@ qwen_qlora,31,stratum_background_4qi,k=1_minus_2<=k<=5,380,0.0,1614,0.0,0.0,0.0,
 qwen_qlora,31,stratum_background_4qi,k=1_minus_k>5,380,0.0,3006,0.0,0.0,0.0,0.0,1.0
 qwen_qlora,31,stratum_notes_5qi,k=1_minus_2<=k<=5,3917,0.0,1043,0.0,0.0,0.0,0.0,1.0
 qwen_qlora,31,stratum_notes_5qi,k=1_minus_k>5,3917,0.0,40,0.0,0.0,0.0,0.0,1.0
-qwen_qlora,53,stratum_registry_4qi,k=1_minus_2<=k<=5,2660,0.0,2323,0.0,0.0,0.0,0.0,1.0
-qwen_qlora,53,stratum_registry_4qi,k=1_minus_k>5,2660,0.0,17,0.0,0.0,0.0,0.0,1.0
-qwen_qlora,53,stratum_background_4qi,k=1_minus_2<=k<=5,380,0.0,1614,0.0,0.0,0.0,0.0,1.0
-qwen_qlora,53,stratum_background_4qi,k=1_minus_k>5,380,0.0,3006,0.0,0.0,0.0,0.0,1.0
-qwen_qlora,53,stratum_notes_5qi,k=1_minus_2<=k<=5,3917,0.0,1043,0.0,0.0,0.0,0.0,1.0
-qwen_qlora,53,stratum_notes_5qi,k=1_minus_k>5,3917,0.0,40,0.0,0.0,0.0,0.0,1.0
+qwen_qlora,53,stratum_registry_4qi,k=1_minus_2<=k<=5,2660,0.000752,2323,0.0,0.000752,0.0,0.00188,0.502187
+qwen_qlora,53,stratum_registry_4qi,k=1_minus_k>5,2660,0.000752,17,0.0,0.000752,0.0,0.00188,1.0
+qwen_qlora,53,stratum_background_4qi,k=1_minus_2<=k<=5,380,0.0,1614,0.00062,-0.00062,-0.001859,0.0,1.0
+qwen_qlora,53,stratum_background_4qi,k=1_minus_k>5,380,0.0,3006,0.000333,-0.000333,-0.000998,0.0,1.0
+qwen_qlora,53,stratum_notes_5qi,k=1_minus_2<=k<=5,3917,0.000511,1043,0.0,0.000511,0.0,0.001276,1.0
+qwen_qlora,53,stratum_notes_5qi,k=1_minus_k>5,3917,0.000511,40,0.0,0.000511,0.0,0.001276,1.0
