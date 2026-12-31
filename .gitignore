@@ -44,3 +44,10 @@ paper/figures/*.svg
 
 # Local Vietnamese working draft
 paper/main_vi.*
+
+# Internal planning notes, reference PDFs, and pre-submission audit logs (kept locally only)
+Reference_Papers/
+paper/audit/
+A09_LinkScore_plan.pdf
+PLAN_CHECKLIST.md
+MASTER_PLAN_3DAY.md
